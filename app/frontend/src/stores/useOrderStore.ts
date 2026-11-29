@@ -28,6 +28,10 @@ interface OrderState {
   listen: () => Promise<OrderPhase>;
   /** 인식된(또는 직접 입력한) 문장을 처리한다. */
   submit: (text: string) => Promise<OrderPhase>;
+  /** 화면 버튼으로 고른 주문을 처리한다. */
+  submitOrder: (order: ParsedOrder) => Promise<OrderPhase>;
+  /** 같은 차량의 주문을 처음부터 다시 받는다 (주문 바꾸기). */
+  restart: () => void;
 }
 
 const initial = { phase: 'idle' as OrderPhase, transcript: null, order: null, paymentUrl: null, error: null };
@@ -35,6 +39,11 @@ const initial = { phase: 'idle' as OrderPhase, transcript: null, order: null, pa
 export const useOrderStore = create<OrderState>((set, get) => ({
   carNum: null,
   ...initial,
+
+  restart: () => {
+    stopListening();
+    set({ ...initial });
+  },
 
   setCar: (carNum) => {
     if (get().carNum === carNum) return;
@@ -64,7 +73,13 @@ export const useOrderStore = create<OrderState>((set, get) => ({
       set({ phase: 'retry', error: '유종(휘발유/경유)과 금액(예: 5만원)을 함께 말씀해주세요.' });
       return 'retry';
     }
+    return get().submitOrder(order);
+  },
 
+  submitOrder: async (order) => {
+    const carNum = get().carNum;
+    if (!carNum) return get().phase;
+    set({ phase: 'processing', error: null });
     try {
       await orderFuelType(carNum, order.fuelType); // 유종만 DB에 저장
     } catch (e) {

@@ -1,0 +1,33 @@
+/*
+ * 고객용 키오스크 디자인 값
+ * 회백색 바탕 + 흰 작업 영역 + 검정에 가까운 글자.
+ * 녹색: 주요 버튼·현재 단계만 / 주황: 대기·주의만 / 빨강: 긴급 정지만.
+ */
+.kiosk-theme {
+  --k-ground: #f5f5f2;
+  --k-sheet: #ffffff;
+  --k-soft: #eeefea;
+  --k-ink: #17201d;
+  --k-ink2: #3b4642;
+  --k-muted: #5c6662;
+  --k-rule: #dfe0da;
+  --k-rule2: #c9ccc4;
+  --k-green: #205747;
+  --k-green-ink: #ffffff;
+  --k-warn: #a8500f;
+  --k-warn-soft: #fbf0e4;
+  --k-danger: #c8322d;
+  --k-danger-soft: #fcefee;
+
+  --k-font: 'Pretendard Variable', Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', system-ui, sans-serif;
+  --k-radius: 14px;
+  --k-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+
+  font-family: var(--k-font);
+  color: var(--k-ink);
+  background: var(--k-ground);
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  -webkit-font-smoothing: antialiased;
+}

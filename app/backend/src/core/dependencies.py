@@ -18,6 +18,7 @@ from src.application.robot_action.use_cases import (
     ListRobotActionsUseCase,
     UpdateRobotActionUseCase,
 )
+from src.application.dev.use_cases import ResetDataUseCase
 from src.core.config import settings
 from src.infrastructure.db.session import get_session
 from src.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
@@ -69,3 +70,7 @@ def get_update_robot_action_use_case(session: AsyncSession = Depends(get_session
 
 def get_list_robot_actions_use_case(session: AsyncSession = Depends(get_session)) -> ListRobotActionsUseCase:
     return ListRobotActionsUseCase(SqlAlchemyUnitOfWork(session))
+
+
+def get_reset_data_use_case(session: AsyncSession = Depends(get_session)) -> ResetDataUseCase:
+    return ResetDataUseCase(SqlAlchemyUnitOfWork(session))

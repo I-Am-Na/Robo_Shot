@@ -32,6 +32,16 @@ class InMemoryCarRepository(CarRepository):
     async def list_recent(self, limit: int) -> list[Car]:
         return sorted(self.items.values(), key=lambda c: c.updated_at, reverse=True)[:limit]
 
+    async def clear_all_statuses(self) -> int:
+        for c in self.items.values():
+            c.status = c.status_updated_at = c.fuel_type = None
+        return len(self.items)
+
+    async def delete_all(self) -> int:
+        n = len(self.items)
+        self.items.clear()
+        return n
+
     async def list_by_status(self, status: str) -> list[Car]:
         cars = [c for c in self.items.values() if c.status == status]
         return sorted(cars, key=lambda c: (c.status_updated_at, c.id))
@@ -53,6 +63,11 @@ class InMemoryPaymentRepository(PaymentRepository):
         mine = [p for p in self.items if p.car_num == car_num]
         return max(mine, key=lambda p: (p.paid_at, p.id)) if mine else None
 
+    async def delete_all(self) -> int:
+        n = len(self.items)
+        self.items.clear()
+        return n
+
     async def save(self, payment: Payment) -> Payment:
         return payment  # 같은 객체를 들고 있으므로 수정 사항이 그대로 반영된다
 
@@ -72,6 +87,11 @@ class InMemoryRobotActionRepository(RobotActionRepository):
     async def save(self, action: RobotAction) -> RobotAction:
         self.items[action.id] = action
         return action
+
+    async def delete_all(self) -> int:
+        n = len(self.items)
+        self.items.clear()
+        return n
 
     async def list_recent(self, limit: int, car_num: str | None = None) -> list[RobotAction]:
         rows = [a for a in self.items.values() if car_num is None or a.car_num == car_num]

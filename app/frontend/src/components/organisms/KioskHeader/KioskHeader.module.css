@@ -1,0 +1,65 @@
+.header {
+  height: 120px;
+  flex: none;
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr) 300px;
+  align-items: center;
+  gap: 24px;
+  padding: 0 64px;
+  box-sizing: border-box;
+}
+
+.brand {
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+}
+
+.name {
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.line {
+  font-size: 24px;
+  color: var(--k-muted);
+}
+
+.center {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+
+.car {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.carLabel {
+  margin-right: 14px;
+  font-size: 22px;
+  color: var(--k-muted);
+}
+
+.plate {
+  font-size: 36px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.appear {
+  display: inline-flex;
+  align-items: baseline;
+  animation: appear 500ms var(--k-ease) both;
+}
+
+@keyframes appear {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .appear { animation: none; }
+}

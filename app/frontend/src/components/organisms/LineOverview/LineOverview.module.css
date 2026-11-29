@@ -1,0 +1,24 @@
+.scene {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  font-family: var(--k-font);
+}
+
+.arm {
+  transition: all 1200ms var(--k-ease);
+}
+
+.car {
+  animation: in 800ms var(--k-ease) both;
+}
+
+@keyframes in {
+  from { opacity: 0; transform: translateY(40px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arm { transition: none; }
+  .car { animation: none; }
+}

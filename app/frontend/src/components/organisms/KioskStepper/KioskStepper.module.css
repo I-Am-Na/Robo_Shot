@@ -1,0 +1,57 @@
+.steps {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  padding: 0 18px;
+  border-radius: 26px;
+  font-size: 22px;
+  font-weight: 500;
+  color: var(--k-muted);
+  white-space: nowrap;
+  transition: background-color 500ms var(--k-ease), color 500ms var(--k-ease);
+}
+
+.num {
+  font-weight: 600;
+}
+
+.check {
+  width: 22px;
+  height: 22px;
+}
+
+.done {
+  color: var(--k-ink2) !important;
+}
+
+.active {
+  background: var(--k-green);
+  color: var(--k-green-ink) !important;
+  font-weight: 700 !important;
+}
+
+.hold {
+  background: var(--k-warn-soft);
+  color: var(--k-warn) !important;
+  font-weight: 700 !important;
+}
+
+.stop {
+  background: var(--k-danger);
+  color: #fff !important;
+  font-weight: 700 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .steps li { transition: none; }
+}

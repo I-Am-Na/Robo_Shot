@@ -1,0 +1,269 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useParams } from 'react-router-dom';
+import {
+  DonePanel,
+  EmergencyPanel,
+  FaultPanel,
+  FuelingPanel,
+  IdlePanel,
+  KioskFooter,
+  KioskHeader,
+  KioskStepper,
+  OrderPanel,
+  PaymentPanel,
+  WaitingPanel,
+  type StepperMode,
+} from '@/components/organisms';
+import { KioskLayout } from '@/components/templates';
+import { usePolling } from '@/hooks/usePolling';
+import { getLatestRobotAction } from '@/services/robotService';
+import {
+  DONE_MESSAGE,
+  EMERGENCY_MESSAGE,
+  FAULT_MESSAGE,
+  FUELING_START_MESSAGE,
+  ORDER_RETRY_MESSAGE,
+  PAID_MESSAGE,
+  PAYMENT_QR_MESSAGE,
+  WAITING_MESSAGE,
+  speak,
+  unlockSpeech,
+} from '@/services/speech';
+import { isRecognitionSupported } from '@/services/speechRecognition';
+import { useCarStore } from '@/stores/useCarStore';
+import { useOrderStore } from '@/stores/useOrderStore';
+import type { LineNum, RobotAction } from '@/types/api';
+import { computeStage, queuePosition, type KioskStage } from '@/utils/kioskStage';
+
+const POLL_MS = 1500;
+const AUTO_RETRY = 2;
+const DEV = import.meta.env.DEV;
+
+/** 단계가 바뀔 때 한 번 말하는 안내 (주문 단계는 아래 takeOrder가 따로 처리) */
+const ANNOUNCE: Partial<Record<KioskStage, string>> = {
+  payment: PAYMENT_QR_MESSAGE,
+  connecting: PAID_MESSAGE,
+  done: DONE_MESSAGE,
+  waiting: WAITING_MESSAGE,
+  fault: FAULT_MESSAGE,
+  emergency: EMERGENCY_MESSAGE,
+};
+
+/** 3·4·5단계는 같은 화면을 유지해 로봇 팔이 끊기지 않고 움직이게 한다 */
+const STAGE_KEY: Partial<Record<KioskStage, string>> = {
+  connecting: 'robot',
+  fueling: 'robot',
+  disconnecting: 'robot',
+};
+
+export interface KioskPageProps {
+  /** 보여줄 라인. 없으면 주소(/kiosk/:line)에서 읽는다 */
+  line?: LineNum;
+  /**
+   * 대시보드 안 미리보기. 칸 너비에 맞춰 줄이고, 음성은 내지 않는다
+   * (같은 화면의 대시보드가 음성 안내를 맡아 소리가 겹치지 않게).
+   */
+  embedded?: boolean;
+}
+
+/** 고객용 터치스크린 (라인마다 1대): /kiosk/1, /kiosk/2 */
+export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps = {}) {
+  const { line } = useParams();
+  const lineNum: LineNum = lineProp ?? (line === '2' ? 2 : 1);
+
+  const { cars, lastFetchedAt, fetchCars } = useCarStore();
+  usePolling(fetchCars, POLL_MS);
+
+  const order = useOrderStore();
+  const [action, setAction] = useState<RobotAction | null>(null);
+  const [emergency, setEmergency] = useState(false);
+  const [voiceReady, setVoiceReady] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const voiceRef = useRef(voiceReady);
+  voiceRef.current = voiceReady;
+
+  const now = lastFetchedAt?.getTime() ?? Date.now();
+  const probe = computeStage({ line: lineNum, cars, action, qrShown: false, emergency, now });
+  const car = probe.car;
+  const qrShown = order.phase === 'qr' && order.carNum === car?.car_num;
+  const result = useMemo(
+    () => computeStage({ line: lineNum, cars, action, qrShown, emergency, now }),
+    [lineNum, cars, action, qrShown, emergency, now],
+  );
+  const { stage } = result;
+
+  // 주문을 받는 차량: 이 라인의 ready 차량
+  const { setCar } = order;
+  const orderCar = car?.status === 'ready' ? car.car_num : null;
+  useEffect(() => setCar(orderCar), [orderCar, setCar]);
+
+  // 결제 후·완료 직후에는 로봇 실행 기록도 확인한다 (로봇 노드가 없으면 기록 없음)
+  const actionCar = car && (car.status === 'paid' || car.status === 'done') ? car.car_num : null;
+  const pollAction = useCallback(() => {
+    if (!actionCar) return;
+    getLatestRobotAction(actionCar)
+      .then(setAction)
+      .catch(() => undefined);
+  }, [actionCar]);
+  usePolling(pollAction, POLL_MS);
+  useEffect(() => {
+    if (!actionCar) setAction(null);
+  }, [actionCar]);
+
+  // ---- 음성 ----
+  const say = useCallback(async (text: string) => {
+    if (voiceRef.current) await speak(text);
+  }, []);
+
+  const takeOrder = useCallback(async () => {
+    const { listen } = useOrderStore.getState();
+    let phase = await listen();
+    for (let i = 0; phase === 'retry' && i < AUTO_RETRY && voiceRef.current; i++) {
+      await say(ORDER_RETRY_MESSAGE);
+      phase = await listen();
+    }
+  }, [say]);
+
+  const prevStage = useRef<KioskStage | null>(null);
+  useEffect(() => {
+    if (embedded) return; // 미리보기는 말하지 않는다
+    if (!lastFetchedAt) return; // 첫 응답 전
+    const prev = prevStage.current;
+    prevStage.current = stage;
+    if (prev === null || prev === stage) return; // 페이지를 연 순간의 상태는 안내하지 않는다
+    if (stage === 'order') {
+      void (async () => {
+        await say(FUELING_START_MESSAGE);
+        if (voiceRef.current && isRecognitionSupported()) await takeOrder();
+      })();
+      return;
+    }
+    // 3→4→5 단계 사이에는 다시 말하지 않는다
+    if ((stage === 'fueling' || stage === 'disconnecting') && ['connecting', 'fueling'].includes(prev)) return;
+    const text = ANNOUNCE[stage];
+    if (text) void say(text);
+  }, [stage, lastFetchedAt, say, takeOrder, embedded]);
+
+  const firstTouch = () => {
+    if (embedded || voiceReady) return;
+    unlockSpeech();
+    setVoiceReady(true);
+  };
+
+  const showToast = (text: string) => {
+    setToast(text);
+    window.setTimeout(() => setToast(null), 4000);
+  };
+
+  // ---- 화면 ----
+  const amount = (order.carNum === car?.car_num ? order.order?.amount : null) ?? action?.amount ?? null;
+  const fuelType = car?.fuel_type ?? (order.carNum === car?.car_num ? order.order?.fuelType : null) ?? null;
+
+  const stepper = (() => {
+    let mode: StepperMode = 'normal';
+    if (stage === 'waiting' || stage === 'fault') mode = 'hold';
+    else if (stage === 'emergency') mode = 'stop';
+    return <KioskStepper current={result.step} mode={mode} />;
+  })();
+
+  const busyLine = (cars.find((c) => c.status === 'ready' || c.status === 'paid')?.line_num ?? null) as 1 | 2 | null;
+
+  let body: ReactNode;
+  switch (stage) {
+    case 'idle':
+      body = <IdlePanel lineNum={lineNum} />;
+      break;
+    case 'order':
+      body = (
+        <OrderPanel
+          carNum={car!.car_num}
+          lineNum={lineNum}
+          isLine={car!.is_line}
+          lastFuel={car!.fuel_type}
+          phase={order.phase}
+          transcript={order.transcript}
+          error={order.error}
+          canListen={isRecognitionSupported()}
+          onListen={takeOrder}
+          onSubmitOrder={(o) => void useOrderStore.getState().submitOrder(o)}
+        />
+      );
+      break;
+    case 'payment':
+      body = order.order && order.paymentUrl && (
+        <PaymentPanel
+          lineNum={lineNum}
+          order={order.order}
+          paymentUrl={order.paymentUrl}
+          onChangeOrder={() => useOrderStore.getState().restart()}
+          showDevLink={DEV}
+        />
+      );
+      break;
+    case 'connecting':
+    case 'fueling':
+    case 'disconnecting':
+      body = (
+        <FuelingPanel
+          stage={stage}
+          isLine={car!.is_line}
+          robotStep={result.robotStep}
+          robotStepCount={result.robotStepCount}
+          amount={amount}
+          fuelType={fuelType}
+        />
+      );
+      break;
+    case 'done':
+      body = <DonePanel amount={amount} fuelType={fuelType} robotConfirmed={result.robotConfirmed} />;
+      break;
+    case 'waiting':
+      body = <WaitingPanel myLine={lineNum} busyLine={busyLine} position={car ? queuePosition(cars, car) : 1} />;
+      break;
+    case 'fault':
+      body = <FaultPanel robotStep={result.robotStep} message={action?.message ?? null} />;
+      break;
+    case 'emergency':
+      body = (
+        <EmergencyPanel
+          robotStep={result.robotStep}
+          amount={amount}
+          stopConfirmed={false}
+          onCallAdmin={() => showToast('관리자 호출 기능은 아직 연결되지 않았습니다.')}
+          onRelease={DEV ? () => setEmergency(false) : undefined}
+        />
+      );
+      break;
+  }
+
+  return (
+    <KioskLayout
+      fit={embedded ? 'container' : 'window'}
+      stageKey={STAGE_KEY[stage] ?? stage}
+      danger={stage === 'emergency'}
+      onFirstTouch={firstTouch}
+      header={<KioskHeader lineNum={lineNum} carNum={car?.car_num} stepper={stage === 'idle' ? null : stepper} />}
+      footer={
+        <KioskFooter
+          voiceReady={embedded || voiceReady}
+          emergency={stage === 'emergency'}
+          onHelp={() => showToast('도움 요청 기능은 아직 연결되지 않았습니다.')}
+          onEmergency={() => setEmergency(true)}
+        />
+      }
+    >
+      {body}
+      {toast && (
+        <div
+          role="status"
+          style={{
+            position: 'absolute', left: '50%', bottom: 40, transform: 'translateX(-50%)', padding: '20px 36px',
+            borderRadius: 12, background: 'var(--k-ink)', color: '#fff', fontSize: 26, fontWeight: 600,
+          }}
+        >
+          {toast}
+        </div>
+      )}
+    </KioskLayout>
+  );
+}

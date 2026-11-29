@@ -1,0 +1,50 @@
+.scene {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  font-family: var(--k-font);
+}
+
+/* 관절: 로봇이 보고한 자세로 바뀔 때만 천천히 회전 (SVG 기준점 0 0 = 각 관절 위치) */
+.joint {
+  transition: transform 1600ms var(--k-ease);
+}
+
+.link,
+.jointRing {
+  transition: stroke 600ms var(--k-ease);
+}
+
+/* 차량이 오른쪽에서 들어와 정차 */
+.car {
+  transition: transform 1400ms var(--k-ease), opacity 900ms var(--k-ease);
+}
+
+.door {
+  fill: var(--k-sheet);
+  stroke: var(--k-ink);
+}
+
+.open {
+  fill: var(--k-soft);
+  stroke-dasharray: 4 3;
+}
+
+.sealed {
+  fill: var(--k-sheet);
+}
+
+/* 로봇이 '주유' 단계를 보고했을 때만 노즐 안쪽으로 흐름 표시 */
+.flow {
+  stroke-dasharray: 5 9;
+  animation: flow 1.2s linear infinite;
+}
+
+@keyframes flow {
+  to { stroke-dashoffset: 28; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .joint, .car, .link, .jointRing { transition: none; }
+  .flow { animation: none; }
+}

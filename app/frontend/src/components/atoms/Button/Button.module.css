@@ -40,3 +40,13 @@
 .secondary:hover:not(:disabled) {
   background: var(--color-neutral-bg);
 }
+
+.danger {
+  background: var(--color-surface);
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+}
+
+.danger:hover:not(:disabled) {
+  background: var(--color-danger-bg);
+}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Text } from '@/components/atoms';
-import { CarEntrySimulator, CarStatusTable, VoiceOrderPanel } from '@/components/organisms';
+import { CarEntrySimulator, CarStatusTable, SettingsMenu, VoiceOrderPanel } from '@/components/organisms';
 import { usePolling } from '@/hooks/usePolling';
 import { useReadyAnnouncement } from '@/hooks/useReadyAnnouncement';
 import {
@@ -15,6 +15,7 @@ import {
 import { isRecognitionSupported } from '@/services/speechRecognition';
 import { useCarStore } from '@/stores/useCarStore';
 import { useOrderStore, type OrderPhase } from '@/stores/useOrderStore';
+import { KioskPage } from '@/pages/KioskPage';
 import styles from './DashboardPage.module.css';
 
 const POLL_INTERVAL_MS = 3000;
@@ -25,8 +26,11 @@ const AUTO_RETRY = 2;
 
 export function DashboardPage() {
   // 조회에 실패해도 에러 문구는 띄우지 않고 직전 목록을 유지한다.
-  const { cars, loading, lastFetchedAt, fetchCars, complete, completing, enter, entering, lastAction } =
-    useCarStore();
+  const {
+    cars, loading, lastFetchedAt, fetchCars, complete, completing, enter, entering, lastAction,
+    hideDone, setHideDone, reset, resetting,
+  } = useCarStore();
+  const visibleCars = hideDone ? cars.filter((c) => c.status !== 'done') : cars;
   usePolling(fetchCars, POLL_INTERVAL_MS);
 
   const order = useOrderStore();
@@ -79,6 +83,22 @@ export function DashboardPage() {
 
   return (
     <section className={styles.page}>
+      <section className={styles.kiosks} aria-label="고객 화면">
+        {([1, 2] as const).map((n) => (
+          <div key={n} className={styles.kiosk}>
+            <div className={styles.kioskHead}>
+              <Text size="sm" bold>
+                {n}번 라인 고객 화면
+              </Text>
+              <a href={`/kiosk/${n}`} target="_blank" rel="noreferrer" className={styles.kioskLink}>
+                새 창으로 열기 ↗
+              </a>
+            </div>
+            <KioskPage line={n} embedded />
+          </div>
+        ))}
+      </section>
+
       <div className={styles.toolbar}>
         <div>
           <Text as="h2" size="xl" bold>
@@ -98,6 +118,14 @@ export function DashboardPage() {
           <Button variant="secondary" onClick={fetchCars} disabled={loading}>
             새로고침
           </Button>
+          <SettingsMenu
+            hideDone={hideDone}
+            onHideDoneChange={setHideDone}
+            hiddenCount={cars.length - visibleCars.length}
+            showDevActions={DEV_TOOLS}
+            onReset={reset}
+            busy={resetting}
+          />
         </div>
       </div>
 
@@ -124,7 +152,7 @@ export function DashboardPage() {
         />
       )}
 
-      <CarStatusTable cars={cars} onComplete={complete} completing={completing} />
+      <CarStatusTable cars={visibleCars} onComplete={complete} completing={completing} />
     </section>
   );
 }

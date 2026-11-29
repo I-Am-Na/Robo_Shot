@@ -14,3 +14,7 @@ class PaymentRepository(ABC):
     @abstractmethod
     async def save(self, payment: Payment) -> Payment:
         """기존 방문기록 수정 (결제 금액 기록)."""
+
+    @abstractmethod
+    async def delete_all(self) -> int:
+        """개발용: 모든 방문기록 삭제."""

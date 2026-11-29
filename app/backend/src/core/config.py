@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     # 주유를 마친(done) 차량이 빠져나가는 동안 다시 감지돼도 이 시간(초) 동안은 대기열에 다시 넣지 않는다.
     done_redetect_window_seconds: int = 120
 
+    # 개발용 API(POST /dev/reset: 테스트 데이터 초기화·삭제). 실제 운영에서는 .env에 ENABLE_DEV_TOOLS=false
+    enable_dev_tools: bool = True
+
     @property
     def database_url(self) -> str:
         return (

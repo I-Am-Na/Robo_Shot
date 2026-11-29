@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { completeFueling, listCars, visitCar } from '@/services/carService';
+import { resetData, type ResetScope } from '@/services/devService';
 import type { CarItem, LineNum } from '@/types/api';
 
 interface CarState {
@@ -14,12 +15,21 @@ interface CarState {
   entering: boolean;
   /** 직전 진입/완료 요청 결과 문구 (테스트 패널 표시용) */
   lastAction: string | null;
+  /** 완료(done) 차량을 표에서 숨길지 (화면 표시만, 브라우저에 기억) */
+  hideDone: boolean;
+  /** 초기화 요청 중 */
+  resetting: boolean;
   fetchCars: () => Promise<void>;
+  setHideDone: (hide: boolean) => void;
+  reset: (scope: ResetScope) => Promise<void>;
   complete: (carNum: string) => Promise<void>;
   enter: (carNum: string, lineNum: LineNum, isLine: boolean) => Promise<void>;
 }
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+const HIDE_DONE_KEY = 'robo-shot:hide-done';
+const loadHideDone = () => typeof localStorage !== 'undefined' && localStorage.getItem(HIDE_DONE_KEY) === 'true';
 
 export const useCarStore = create<CarState>((set, get) => ({
   cars: [],
@@ -29,6 +39,29 @@ export const useCarStore = create<CarState>((set, get) => ({
   completing: null,
   entering: false,
   lastAction: null,
+  hideDone: loadHideDone(),
+  resetting: false,
+  setHideDone: (hide) => {
+    localStorage.setItem(HIDE_DONE_KEY, String(hide));
+    set({ hideDone: hide });
+  },
+  reset: async (scope) => {
+    set({ resetting: true });
+    try {
+      const r = await resetData(scope);
+      set({
+        lastAction:
+          scope === 'status'
+            ? `상태 초기화: 차량 ${r.cars}대 (로봇 기록 ${r.robot_actions}건 삭제)`
+            : `전체 삭제: 차량 ${r.cars}대, 방문기록 ${r.payments}건, 로봇 기록 ${r.robot_actions}건`,
+      });
+    } catch (e) {
+      set({ error: errorMessage(e), lastAction: `초기화 실패: ${errorMessage(e)}` });
+    } finally {
+      set({ resetting: false });
+      await get().fetchCars();
+    }
+  },
   fetchCars: async () => {
     set({ loading: true });
     try {

@@ -1,0 +1,55 @@
+.footer {
+  height: 112px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+  padding: 0 64px;
+  box-sizing: border-box;
+}
+
+.note {
+  min-width: 0;
+  font-size: 20px;
+  color: var(--k-muted);
+}
+
+.actions {
+  display: flex;
+  gap: 16px;
+  flex: none;
+}
+
+.help,
+.stop {
+  height: 80px;
+  padding: 0 36px;
+  border-radius: 12px;
+  font-family: inherit;
+  font-size: 26px;
+  cursor: pointer;
+}
+
+.help {
+  border: 1.5px solid var(--k-rule2);
+  background: var(--k-sheet);
+  color: var(--k-ink);
+  font-weight: 600;
+}
+
+.stop {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border: 0;
+  background: var(--k-danger);
+  color: #fff;
+  font-weight: 700;
+}
+
+.help:focus-visible,
+.stop:focus-visible {
+  outline: 3px solid var(--k-green);
+  outline-offset: 3px;
+}
