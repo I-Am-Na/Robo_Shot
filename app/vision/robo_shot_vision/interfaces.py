@@ -16,8 +16,22 @@ class PlateDetection:
     vehicle_bbox: BBox | None = None  # 번호판이 속한 차량 박스 (있으면 라인 판단에 사용)
 
 
+@dataclass
+class FrameDetections:
+    """프레임 1장의 검출 결과.
+
+    vehicles: 번호판이 안 보이는 차량까지 포함한 모든 차량 박스.
+              번호판이 가려진 차를 '나갔다'로 잘못 보지 않게 차량 추적에 쓴다.
+    """
+
+    plates: list[PlateDetection]
+    vehicles: list[BBox]
+
+
 class PlateDetector(Protocol):
-    def detect(self, frame: Any) -> list[PlateDetection]: ...
+    def detect(self, frame: Any) -> "FrameDetections | list[PlateDetection]":
+        """번호판만 학습한 모델은 list[PlateDetection]만 돌려줘도 된다 (차량 추적 없이 동작)."""
+        ...
 
 
 class PlateReader(Protocol):

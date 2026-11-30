@@ -238,3 +238,91 @@ def test_pipeline_sends_leave_after_car_disappears():
     p.detector.detections = []
     p.process(None, 30.0)
     assert [r.reason for r in sender.calls] == ["new", "left"]
+
+
+# --- 차량 추적: 번호판이 가려져도 차 박스가 보이면 이탈이 아니다 ---
+
+from robo_shot_vision.interfaces import FrameDetections  # noqa: E402
+from robo_shot_vision.tracker import VehicleTracker, iou  # noqa: E402
+
+CAR = (10, 40, 45, 90)  # 1번 라인 정지 구역 안 (아래쪽 가운데가 기준점)
+PLATE = (20, 70, 35, 80)
+
+
+class SceneDetector:
+    """장면을 바꿔 가며 쓰는 가짜 검출기."""
+
+    def __init__(self):
+        self.plates, self.vehicles = [], []
+
+    def show(self, car=True, plate=True):
+        self.vehicles = [CAR] if car else []
+        self.plates = [det(PLATE, vehicle=CAR if car else None)] if plate else []
+
+    def detect(self, frame):
+        return FrameDetections(plates=self.plates, vehicles=self.vehicles)
+
+
+def scene_pipeline(sender, reader=None):
+    d = SceneDetector()
+    p = Pipeline(d, reader or FakeReader("12가 3456"), ZONES, Stabilizer(stable_frames=3, forget_after=15.0),
+                 sender, tracker=VehicleTracker(ttl=5.0, min_votes=3))
+    return p, d
+
+
+def play(p, t0, t1, dt=0.5):
+    t = t0
+    while t < t1:
+        p.process(None, t)
+        t += dt
+
+
+def test_iou():
+    assert iou((0, 0, 10, 10), (0, 0, 10, 10)) == 1.0
+    assert iou((0, 0, 10, 10), (20, 20, 30, 30)) == 0.0
+
+
+def test_hidden_plate_with_visible_car_is_not_reported_left():
+    sender = FakeSender()
+    p, d = scene_pipeline(sender)
+    d.show(car=True, plate=True)
+    play(p, 0, 3)  # 번호판이 보여 진입 보고
+    d.show(car=True, plate=False)  # 번호판만 가려짐 (앞차에 가림)
+    play(p, 3, 60)  # 57초 동안 가려져 있어도
+    assert "left" not in [r.reason for r in sender.calls]
+    assert sender.calls[0] == Report("12가3456", 1, True, "new")
+
+
+def test_car_box_gone_is_reported_left():
+    sender = FakeSender()
+    p, d = scene_pipeline(sender)
+    d.show(car=True, plate=True)
+    play(p, 0, 3)
+    d.show(car=True, plate=False)
+    play(p, 3, 20)
+    d.show(car=False, plate=False)  # 차도 안 보임 → 실제로 나감
+    play(p, 20, 40)
+    assert [r.reason for r in sender.calls if r.reason in ("new", "left")] == ["new", "left"]
+
+
+def test_misread_does_not_become_the_cars_plate():
+    class FlakyReader:
+        def __init__(self):
+            self.n = 0
+
+        def read(self, crop):
+            self.n += 1
+            return ("12가 3458" if self.n == 2 else "12가 3456"), 0.9  # 두 번째만 오독
+
+    sender = FakeSender()
+    p, d = scene_pipeline(sender, FlakyReader())
+    d.show(car=True, plate=True)
+    play(p, 0, 3)
+    track = p.tracker.tracks[0]
+    assert track.plate(3) == "12가3456"
+
+
+def test_plate_only_model_still_works():
+    sender = FakeSender()
+    run(make([det()], sender=sender), 10)  # list만 돌려주는 검출기
+    assert sender.calls == [Report("12가3456", 1, True, "new")]

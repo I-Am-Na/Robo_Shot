@@ -11,6 +11,7 @@ import time
 from robo_shot_vision.config import Config, load_config
 from robo_shot_vision.pipeline import FrameResult, Pipeline
 from robo_shot_vision.server_client import ServerClient
+from robo_shot_vision.tracker import VehicleTracker
 from robo_shot_vision.stabilizer import Stabilizer
 
 logger = logging.getLogger("robo_shot_vision")
@@ -52,6 +53,7 @@ def build_pipeline(cfg: Config, dry_run: bool) -> Pipeline:
         sender=None if dry_run else ServerClient(cfg.server_url),
         min_det_conf=cfg.min_det_conf,
         min_ocr_conf=cfg.min_ocr_conf,
+        tracker=VehicleTracker(cfg.track_iou, cfg.track_ttl, cfg.track_min_votes),
     )
 
 
@@ -77,6 +79,11 @@ def draw(frame, cfg: Config, result: FrameResult):
         if r.detection.vehicle_bbox:
             vx1, vy1, vx2, vy2 = map(int, r.detection.vehicle_bbox)
             cv2.rectangle(frame, (vx1, vy1), (vx2, vy2), (255, 150, 0), 1)
+    for (x1, y1, x2, y2), _plate, line_num, is_line in result.tracked:
+        # 번호판은 가려졌지만 차 박스로 이어서 추적 중
+        cv2.rectangle(frame, (int(x1), int(y1)), (int(x2), int(y2)), (255, 150, 0), 2)
+        cv2.putText(frame, f"L{line_num} {'IN' if is_line else 'APPROACH'} TRACKED", (int(x1), max(15, int(y1) - 6)),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 150, 0), 1)
     return frame
 
 
