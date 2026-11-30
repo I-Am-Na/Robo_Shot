@@ -1,0 +1,5 @@
+# 번호판 읽기(OCR) 환경 (.venv-ocr) — YOLO(PyTorch)와 CUDA 라이브러리가 충돌할 수 있어 따로 만든다.
+# paddlepaddle-gpu 는 GPU·CUDA 에 맞는 것을 먼저 설치 (README 'OCR 환경' 참고). GPU 가 없으면 paddlepaddle(CPU).
+numpy
+pyyaml
+opencv-contrib-python-headless==4.14.*

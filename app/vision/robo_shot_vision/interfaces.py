@@ -14,6 +14,7 @@ class PlateDetection:
     confidence: float
     crop: Any  # 번호판 부분 이미지 (numpy 배열)
     vehicle_bbox: BBox | None = None  # 번호판이 속한 차량 박스 (있으면 라인 판단에 사용)
+    vehicle_class: str | None = None  # 차량 종류 (2단계 검출일 때, 예: ambulance)
 
 
 @dataclass

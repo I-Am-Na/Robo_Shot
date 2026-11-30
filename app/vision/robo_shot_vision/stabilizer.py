@@ -24,6 +24,7 @@ class Observation:
     line_num: int
     is_line: bool
     t: float  # 초 (time.monotonic 등)
+    bbox: tuple[float, float, float, float] | None = None  # 판단에 쓴 박스 (멈춤 확인용, 없어도 됨)
 
 
 @dataclass(frozen=True)
@@ -43,14 +44,24 @@ class Stabilizer:
         window: float = 2.0,
         resend_interval: float = 30.0,
         forget_after: float = 15.0,
+        min_ratio: float = 1.0,
+        still_px: float | None = None,
+        min_span: float | None = None,
     ):
         self.stable_frames = stable_frames
         self.window = window
         self.resend_interval = resend_interval
         self.forget_after = forget_after
+        self.min_ratio = min_ratio  # 확정에 필요한 같은 판단 비율 (1.0 = 전부 같아야 함)
+        self.still_px = still_px    # is_line=True 확정 전, 박스가 이만큼(px) 이하로만 움직였는지 (None = 안 봄)
+        # 시간 기준 확정 (None = 예전처럼 최근 stable_frames 장): window 초 안 판정 전부를 보고,
+        # 판정이 min_span 초 이상 쌓였을 때만 확정 → 처리 속도(fps)와 상관없이 '2초 동안 75%'
+        self.min_span = min_span
         self._history: dict[str, deque[Observation]] = {}
         self._last_seen: dict[str, float] = {}
         self._sent: dict[str, tuple[tuple[int, bool], float]] = {}  # plate -> ((line, is_line), t)
+        # 이번에 보낸 보고 직전의 _sent 값 (전송 실패 시 되돌리기용; None = 서버가 아직 모르는 차)
+        self._prev: dict[str, tuple[tuple[int, bool], float] | None] = {}
 
     def update(self, observations: list[Observation], now: float) -> list[Report]:
         for ob in observations:
@@ -63,26 +74,65 @@ class Stabilizer:
                 hist.popleft()
             if len(hist) < self.stable_frames:
                 continue
-            recent = list(hist)[-self.stable_frames:]
-            states = {(o.line_num, o.is_line) for o in recent}
-            if len(states) != 1:
+            if self.min_span is not None:
+                if hist[-1].t - hist[0].t < self.min_span:
+                    continue                           # 아직 min_span 초만큼 보지 못함
+                recent = list(hist)
+            else:
+                recent = list(hist)[-self.stable_frames:]
+            counts: dict[tuple[int, bool], int] = {}
+            for o in recent:
+                counts[(o.line_num, o.is_line)] = counts.get((o.line_num, o.is_line), 0) + 1
+            state, n = max(counts.items(), key=lambda kv: kv[1])
+            if n < self.min_ratio * len(recent) - 1e-9:
                 continue  # 구역 경계에서 왔다 갔다 하는 중
-            state = states.pop()
+            if self.still_px is not None and not self._still(recent):
+                continue  # 아직 움직이는 중 (정상·진입 중 모두, 지나가는 차는 확정하지 않음)
 
             last = self._sent.get(plate)
             if last is None:
                 reason = "new"
             elif last[0] != state:
                 reason = "changed"
-            elif now - last[1] >= self.resend_interval:
+            elif self.resend_interval > 0 and now - last[1] >= self.resend_interval:   # 0 이면 다시 보내지 않음
                 reason = "resend"
             else:
                 continue
+            self._prev[plate] = last
             self._sent[plate] = (state, now)
             reports.append(Report(car_num=plate, line_num=state[0], is_line=state[1], reason=reason))
 
         reports += self._forget(now)
         return reports
+
+    def mark_failed(self, plate: str) -> None:
+        """전송 실패 → 이번 보고 전 상태로 되돌리고, 이 번호의 판정 이력을 비운다.
+
+        - 이력을 비우므로 다시 보내려면 확정 규칙(min_span·stable_frames)을 처음부터 다시 만족해야 한다
+          (서버가 꺼져 있어도 매 프레임 재전송하지 않음).
+        - 서버가 이미 아는 차(이전 보고 성공)는 그 상태를 유지하므로, 재시도 전에 차가 사라져도 left 를 보낸다.
+        """
+        if plate in self._prev:
+            prev = self._prev.pop(plate)
+            if prev is None:
+                self._sent.pop(plate, None)   # 서버가 아직 모르는 차 → 이탈 보고도 필요 없음
+            else:
+                self._sent[plate] = prev      # 서버가 아는 마지막 상태 → 다음 확정 때 changed 로 다시 보냄
+        if plate in self._history:
+            self._history[plate].clear()
+
+    def _still(self, recent: list[Observation]) -> bool:
+        """앞 절반과 뒤 절반의 박스 위치(가운데 값) 차이가 still_px 이하인지. 아래 변은 가려질 수 있어 x1·y1·x2 만."""
+        boxes = [o.bbox for o in recent if o.bbox is not None]
+        if len(boxes) < 4:
+            return True
+        h = len(boxes) // 2
+
+        def med(bs, i):
+            v = sorted(b[i] for b in bs)
+            return v[len(v) // 2]
+
+        return max(abs(med(boxes[:h], i) - med(boxes[h:], i)) for i in (0, 1, 2)) <= self.still_px
 
     def _forget(self, now: float) -> list[Report]:
         left: list[Report] = []

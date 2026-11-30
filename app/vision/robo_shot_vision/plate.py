@@ -27,11 +27,3 @@ def normalize_plate(text: str) -> str | None:
     # 한글이 아닌 글자에만 숫자 보정 적용
     s = "".join(ch if "가" <= ch <= "힣" else ch.translate(_DIGIT_FIX) for ch in s)
     return s if PLATE_RE.match(s) else None
-
-
-# EasyOCR allowlist 용: 번호판에 쓰이는 한글 + 지역명 + 숫자
-PLATE_HANGUL = (
-    "가나다라마거너더러머버서어저고노도로모보소오조구누두루무부수우주아바사자배하허호"
-    "서울부산대구인천광주대전울산세종경기강원충북충남전북전남경북경남제주"
-)
-PLATE_ALLOWLIST = "0123456789" + "".join(sorted(set(PLATE_HANGUL)))
