@@ -5,10 +5,13 @@
 - 차량+번호판 모델: 번호판 중심이 들어 있는 차량 박스를 짝지어 라인 판단은 차량 박스로
 """
 
+import logging
 from typing import Any
 
 from robo_shot_vision.geometry import BBox
-from robo_shot_vision.interfaces import PlateDetection
+from robo_shot_vision.interfaces import FrameDetections, PlateDetection
+
+logger = logging.getLogger(__name__)
 
 
 def _contains(outer: BBox, inner: BBox) -> bool:
@@ -42,8 +45,19 @@ class YoloPlateDetector:
                 f"모델 클래스 {sorted(known)} 중에 번호판 클래스 {sorted(self.plate_classes)}가 없습니다. "
                 "config의 plate_classes를 모델 클래스 이름에 맞춰주세요."
             )
+        # "*": 번호판이 아닌 모든 클래스를 차량으로 (예: ambulance, police_car 처럼 차종별로 학습한 모델)
+        if "*" in self.vehicle_classes:
+            self.vehicle_classes = known - self.plate_classes
+        elif not (self.vehicle_classes & known):
+            logger.warning(
+                "모델 클래스 %s 중에 차량 클래스 %s가 없습니다. 번호판이 가려진 차를 차 박스로 추적하지 못합니다. "
+                "config의 vehicle_classes를 모델의 차량 클래스 이름(또는 \"*\")으로 맞춰주세요.",
+                sorted(known), sorted(self.vehicle_classes),
+            )
+        logger.info("번호판 클래스 %s / 차량 클래스 %s",
+                    sorted(self.plate_classes & known), sorted(self.vehicle_classes & known))
 
-    def detect(self, frame: Any) -> list[PlateDetection]:
+    def detect(self, frame: Any) -> FrameDetections:
         result = self.model.predict(frame, conf=self.conf, device=self.device, verbose=False)[0]
         plates: list[tuple[BBox, float]] = []
         vehicles: list[BBox] = []
@@ -62,7 +76,7 @@ class YoloPlateDetector:
             detections.append(PlateDetection(
                 plate_bbox=box, confidence=conf, crop=self._crop(frame, box, w, h), vehicle_bbox=vehicle,
             ))
-        return detections
+        return FrameDetections(plates=detections, vehicles=vehicles)
 
     def _crop(self, frame: Any, box: BBox, w: int, h: int) -> Any:
         x1, y1, x2, y2 = box

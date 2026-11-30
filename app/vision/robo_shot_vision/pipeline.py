@@ -8,9 +8,10 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from robo_shot_vision.geometry import LineZones
-from robo_shot_vision.interfaces import PlateDetection, PlateDetector, PlateReader
+from robo_shot_vision.interfaces import FrameDetections, PlateDetection, PlateDetector, PlateReader
 from robo_shot_vision.plate import normalize_plate
 from robo_shot_vision.stabilizer import Observation, Report, Stabilizer
+from robo_shot_vision.tracker import Track, VehicleTracker
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +36,8 @@ class Reading:
 @dataclass
 class FrameResult:
     readings: list[Reading] = field(default_factory=list)
+    # 번호판은 못 읽었지만 차량 추적으로 이어서 보고한 차량: (차량 박스, 번호, 라인, is_line)
+    tracked: list[tuple[tuple, str, int, bool]] = field(default_factory=list)
     reports: list[Report] = field(default_factory=list)
     sent: list[tuple[Report, dict | None, str | None]] = field(default_factory=list)  # (report, 응답, 에러)
 
@@ -49,6 +52,7 @@ class Pipeline:
         sender: VisitSender | None,
         min_det_conf: float = 0.5,
         min_ocr_conf: float = 0.4,
+        tracker: VehicleTracker | None = None,
     ):
         self.detector = detector
         self.reader = reader
@@ -57,12 +61,21 @@ class Pipeline:
         self.sender = sender  # None이면 dry-run (서버에 보내지 않음)
         self.min_det_conf = min_det_conf
         self.min_ocr_conf = min_ocr_conf
+        self.tracker = tracker or VehicleTracker()
 
     def process(self, frame: Any, now: float) -> FrameResult:
         result = FrameResult()
         observations: list[Observation] = []
 
-        for det in self.detector.detect(frame):
+        found = self.detector.detect(frame)
+        if isinstance(found, FrameDetections):
+            plates, vehicles = found.plates, found.vehicles
+        else:  # 번호판만 학습한 모델: 차량 추적 없이
+            plates, vehicles = found, []
+        tracks = self.tracker.update(vehicles, now)
+        read_tracks: set[int] = set()
+
+        for det in plates:
             r = Reading(detection=det)
             result.readings.append(r)
             if det.confidence < self.min_det_conf:
@@ -83,6 +96,23 @@ class Pipeline:
                 r.skipped = "outside_zone"
                 continue
             observations.append(Observation(r.plate, r.line_num, r.is_line, now))
+            track = self._track_of(det, vehicles, tracks)
+            if track is not None:
+                track.votes[r.plate] += 1
+                read_tracks.add(track.id)
+
+        # 번호판이 가려진 차: 차 박스가 보이는 동안은 이 차의 번호로 위치를 계속 보고한다
+        for track in tracks:
+            if track.id in read_tracks:
+                continue
+            plate = track.plate(self.tracker.min_votes)
+            if plate is None:
+                continue
+            line_num, is_line = self.zones.locate(track.bbox)
+            if line_num is None:
+                continue
+            observations.append(Observation(plate, line_num, is_line, now))
+            result.tracked.append((track.bbox, plate, line_num, is_line))
 
         result.reports = self.stabilizer.update(observations, now)
         for report in result.reports:
@@ -95,3 +125,13 @@ class Pipeline:
                 logger.warning("서버 전송 실패: %s", e)
                 result.sent.append((report, None, str(e)))
         return result
+
+    @staticmethod
+    def _track_of(det: PlateDetection, vehicles: list, tracks: list[Track]) -> Track | None:
+        """번호판이 속한 차량 박스의 추적."""
+        if det.vehicle_bbox is None:
+            return None
+        for box, track in zip(vehicles, tracks):
+            if box == det.vehicle_bbox:
+                return track
+        return None

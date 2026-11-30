@@ -1,11 +1,11 @@
 {
-  "_comment": "복사해서 config.json으로 쓰세요. lines 좌표는 python -m robo_shot_vision.calibrate 로 찍어서 바꿉니다.",
+  "_comment": "복사해서 config.json으로 쓰세요. lines 좌표는 python -m robo_shot_vision.calibrate 로 찍어서 바꿉니다. vehicle_classes는 모델의 차량 클래스 이름과 같아야 합니다(\"*\" = 번호판이 아닌 모든 클래스).",
   "server_url": "http://localhost:8000",
   "source": 0,
 
   "model_path": "models/best.pt",
   "plate_classes": ["plate", "license_plate", "license-plate"],
-  "vehicle_classes": ["car", "vehicle", "truck", "bus"],
+  "vehicle_classes": ["ambulance", "police_car"],
   "device": null,
   "ocr_gpu": false,
 
@@ -16,6 +16,9 @@
   "window": 2.0,
   "resend_interval": 30.0,
   "forget_after": 15.0,
+  "track_iou": 0.3,
+  "track_ttl": 5.0,
+  "track_min_votes": 3,
 
   "lines": [
     {

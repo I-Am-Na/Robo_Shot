@@ -15,7 +15,7 @@ class Config:
     # 모델
     model_path: str = "models/best.pt"
     plate_classes: list[str] = field(default_factory=lambda: ["plate", "license_plate", "license-plate"])
-    vehicle_classes: list[str] = field(default_factory=lambda: ["car", "vehicle", "truck", "bus"])
+    vehicle_classes: list[str] = field(default_factory=lambda: ["*"])  # "*" = 번호판이 아닌 모든 클래스
     device: str | None = None  # None=자동, "cpu", "0"(GPU)
     ocr_gpu: bool = False
 
@@ -26,7 +26,12 @@ class Config:
     stable_frames: int = 5  # window초 안에 같은 판단이 몇 번 나와야 확정할지
     window: float = 2.0
     resend_interval: float = 30.0
-    forget_after: float = 15.0
+    forget_after: float = 15.0  # 이 시간 동안 번호판도 차 박스도 안 보이면 이탈로 보고
+
+    # 차량 추적 (번호판이 가려져도 차 박스로 같은 차를 이어 감지)
+    track_iou: float = 0.3  # 이전 프레임 박스와 이만큼 겹치면 같은 차
+    track_ttl: float = 5.0  # 차 박스를 이 시간 넘게 놓치면 추적을 버림
+    track_min_votes: int = 3  # 이 차에서 같은 번호가 이만큼 읽혀야 '이 차의 번호'로 정함
 
     # 라인 구역 (픽셀 좌표 다각형). calibrate 도구로 찍어서 넣는다.
     lines: list[LineZone] = field(default_factory=list)
