@@ -1,4 +1,17 @@
-// 브라우저 내장 음성 합성(Web Speech API) 래퍼.
+// 음성 안내 (TTS).
+// 서버 AI 음성(OpenAI TTS)을 쓸 수 있으면 그것으로, 아니면(또는 실패하면) 브라우저 내장 음성(Web Speech API)으로 말한다.
+import { playAudio, stopAudio, ttsAudio } from './voiceService';
+
+let serverVoice = false;
+
+/** 서버 AI 음성 사용 여부 (GET /voice/status 결과로 정한다) */
+export function setServerVoice(enabled: boolean): void {
+  serverVoice = enabled;
+}
+
+export function isServerVoice(): boolean {
+  return serverVoice;
+}
 
 export const FUELING_START_MESSAGE = '주유를 시작합니다. 유종과 금액을 말씀해주세요';
 export const ORDER_RETRY_MESSAGE = '잘 듣지 못했습니다. 유종과 금액을 다시 말씀해주세요';
@@ -18,7 +31,20 @@ function koreanVoice(): SpeechSynthesisVoice | undefined {
 }
 
 /** 말하기. 다 말하면(또는 실패하면) resolve된다. */
-export function speak(text: string): Promise<void> {
+export async function speak(text: string): Promise<void> {
+  if (serverVoice) {
+    try {
+      const audio = await ttsAudio(text);
+      if (audio) return playAudio(audio);
+    } catch {
+      // 서버 음성이 실패하면 아래 브라우저 음성으로
+    }
+  }
+  return speakWithBrowser(text);
+}
+
+/** 브라우저 내장 음성으로만 말하기 (AI 에이전트 답을 읽을 때) */
+export function speakWithBrowser(text: string): Promise<void> {
   return new Promise((resolve) => {
     if (!isSpeechSupported()) return resolve();
     const utterance = new SpeechSynthesisUtterance(text);
@@ -36,6 +62,7 @@ export function speak(text: string): Promise<void> {
  * "음성 안내 켜기" 클릭 시 호출해 이후 자동 안내가 나오게 한다.
  */
 export function unlockSpeech(): void {
+  stopAudio();
   if (!isSpeechSupported()) return;
   window.speechSynthesis.cancel();
   window.speechSynthesis.speak(new SpeechSynthesisUtterance(''));

@@ -1,0 +1,106 @@
+// 서버 AI 음성 주문 (OpenAI STT·TTS + 팀 AI 에이전트). 백엔드 /voice API.
+import type { BaseResponse } from '@/types/api';
+import { request } from './apiClient';
+
+export interface VoiceReply extends BaseResponse {
+  reply_text: string | null;
+  /** mp3 (base64). TTS 실패 시 null */
+  audio_b64: string | null;
+  /** collecting | confirming | confirmed | canceled */
+  phase: string | null;
+  intent: string | null;
+  /** 음성 인식 결과 */
+  transcript: string | null;
+  /** 고객이 '네'로 확정: 유종은 서버가 저장했고, 결제 QR을 보여준다 */
+  should_show_qr: boolean;
+  fuel_type: '휘발유' | '경유' | null;
+  amount: number | null;
+  liters: number | null;
+}
+
+export interface VoiceStatus {
+  /** AI 에이전트로 주문을 받을 수 있는지 */
+  enabled: boolean;
+  /** 듣기: browser(크롬 음성 인식 → 글자) | openai(녹음 → 서버) */
+  stt: 'browser' | 'openai';
+  /** 읽기: browser(브라우저 내장 음성) | openai(서버 mp3) */
+  tts: 'browser' | 'openai';
+}
+
+/** 서버 AI 음성 주문 상태. 실패하면 꺼짐 (기존 방식으로) */
+export async function getVoiceStatus(): Promise<VoiceStatus> {
+  try {
+    const res = await request<BaseResponse & Partial<VoiceStatus>>('/voice/status');
+    return {
+      enabled: !!res.enabled,
+      stt: res.stt === 'openai' ? 'openai' : 'browser',
+      tts: res.tts === 'openai' ? 'openai' : 'browser',
+    };
+  } catch {
+    return { enabled: false, stt: 'browser', tts: 'browser' };
+  }
+}
+
+export function startVoiceSession(carNum: string): Promise<VoiceReply> {
+  return request<VoiceReply>('/voice/session/start', { method: 'POST', body: JSON.stringify({ car_num: carNum }) });
+}
+
+export async function sendVoiceTurn(carNum: string, audio: Blob): Promise<VoiceReply> {
+  return request<VoiceReply>('/voice/session/turn', {
+    method: 'POST',
+    body: JSON.stringify({ car_num: carNum, audio_b64: await blobToBase64(audio), mime_type: audio.type || 'audio/webm' }),
+  });
+}
+
+/** 브라우저가 인식한 글자를 에이전트에 보낸다 (stt=browser) */
+export function sendVoiceText(carNum: string, text: string): Promise<VoiceReply> {
+  return request<VoiceReply>('/voice/session/turn', {
+    method: 'POST',
+    body: JSON.stringify({ car_num: carNum, text }),
+  });
+}
+
+export function resetVoiceSession(carNum: string): Promise<VoiceReply> {
+  return request<VoiceReply>('/voice/session/reset', { method: 'POST', body: JSON.stringify({ car_num: carNum }) });
+}
+
+export async function ttsAudio(text: string): Promise<string | null> {
+  const res = await request<BaseResponse & { audio_b64: string | null }>('/voice/tts', {
+    method: 'POST',
+    body: JSON.stringify({ text }),
+  });
+  return res.audio_b64;
+}
+
+let current: HTMLAudioElement | null = null;
+
+/** mp3(base64) 재생. 다 끝나면(또는 실패하면) resolve */
+export function playAudio(b64: string | null): Promise<void> {
+  if (!b64 || typeof Audio === 'undefined') return Promise.resolve();
+  stopAudio();
+  return new Promise((resolve) => {
+    const audio = new Audio(`data:audio/mpeg;base64,${b64}`);
+    current = audio;
+    const done = () => {
+      if (current === audio) current = null;
+      resolve();
+    };
+    audio.onended = done;
+    audio.onerror = done;
+    audio.play().catch(done);
+  });
+}
+
+export function stopAudio(): void {
+  current?.pause();
+  current = null;
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',', 2)[1] ?? '');
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}

@@ -21,6 +21,8 @@ export interface OrderPanelProps {
   phase: OrderPhase;
   transcript: string | null;
   error: string | null;
+  /** AI 음성 주문: 에이전트가 마지막으로 한 말 */
+  agentReply?: string | null;
   canListen: boolean;
   onListen: () => void;
   onSubmitOrder: (order: ParsedOrder) => void;
@@ -30,6 +32,7 @@ function voiceLine(p: OrderPanelProps): { text: string; tone: '' | 'live' | 'war
   if (p.phase === 'listening') return { text: '듣고 있습니다. 유종과 금액을 말씀해 주세요', tone: 'live' };
   if (p.phase === 'processing') return { text: '말씀하신 주문을 확인하고 있습니다', tone: 'live' };
   if (p.phase === 'retry' || p.error) return { text: p.error ?? '잘 듣지 못했습니다. 다시 말씀해 주세요', tone: 'warn' };
+  if (p.agentReply) return { text: `안내: ${p.agentReply}`, tone: '' };
   if (p.transcript) return { text: `들은 말: “${p.transcript}”`, tone: '' };
   return { text: '말로 주문해도 됩니다. 예: “휘발유, 5만 원”', tone: '' };
 }
