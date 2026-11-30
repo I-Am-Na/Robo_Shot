@@ -27,7 +27,7 @@ const AUTO_RETRY = 2;
 export function DashboardPage() {
   // 조회에 실패해도 에러 문구는 띄우지 않고 직전 목록을 유지한다.
   const {
-    cars, loading, lastFetchedAt, fetchCars, complete, completing, enter, entering, lastAction,
+    cars, loading, lastFetchedAt, fetchCars, complete, leave, completing, enter, entering, lastAction,
     hideDone, setHideDone, reset, resetting,
   } = useCarStore();
   const visibleCars = hideDone ? cars.filter((c) => c.status !== 'done') : cars;
@@ -152,7 +152,7 @@ export function DashboardPage() {
         />
       )}
 
-      <CarStatusTable cars={visibleCars} onComplete={complete} completing={completing} />
+      <CarStatusTable cars={visibleCars} onComplete={complete} onLeave={leave} completing={completing} />
     </section>
   );
 }

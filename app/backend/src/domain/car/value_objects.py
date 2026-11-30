@@ -6,6 +6,7 @@ STATUS_READY = "ready"  # 주유 준비. 음성 주문·결제를 받는 중
 STATUS_PAID = "paid"  # 결제 완료. 로봇이 polling으로 받아 주유를 시작한다
 STATUS_WAITING = "waiting"  # 앞 차량 주유가 끝나길 기다리는 중
 STATUS_DONE = "done"  # 주유 완료
+STATUS_LEFT = "left"  # 주유 전에 라인을 떠남 (대기열에서 빠짐)
 
 # 로봇을 차지하고 있는 상태 (이 상태 차량이 있으면 새 차량은 waiting)
 BUSY_STATUSES = (STATUS_READY, STATUS_PAID)

@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.application.car.use_cases import (
     CompleteFuelingUseCase,
     GetRobotTaskUseCase,
+    LeaveCarUseCase,
     ListCarsUseCase,
     OrderFuelTypeUseCase,
     PayUseCase,
@@ -42,6 +43,10 @@ def get_visit_car_use_case(session: AsyncSession = Depends(get_session)) -> Visi
 
 def get_complete_fueling_use_case(session: AsyncSession = Depends(get_session)) -> CompleteFuelingUseCase:
     return CompleteFuelingUseCase(SqlAlchemyUnitOfWork(session), clock=now_local, queue_lock=_queue_lock)
+
+
+def get_leave_car_use_case(session: AsyncSession = Depends(get_session)) -> LeaveCarUseCase:
+    return LeaveCarUseCase(SqlAlchemyUnitOfWork(session), clock=now_local, queue_lock=_queue_lock)
 
 
 def get_list_cars_use_case(session: AsyncSession = Depends(get_session)) -> ListCarsUseCase:

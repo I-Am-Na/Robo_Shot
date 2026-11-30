@@ -55,3 +55,24 @@ describe('CarStatusTable', () => {
     expect(screen.getByText('감지된 차량이 없습니다.')).toBeInTheDocument();
   });
 });
+
+describe('CarStatusTable leave', () => {
+  it('offers 대기열에서 빼기 for ready/waiting cars only', () => {
+    const onLeave = vi.fn();
+    render(
+      <CarStatusTable
+        onLeave={onLeave}
+        cars={[
+          car({ car_num: '11가1111', status: 'ready' }),
+          car({ car_num: '22나2222', status: 'paid' }),
+          car({ car_num: '33다3333', status: 'left' }),
+        ]}
+      />,
+    );
+    const buttons = screen.getAllByRole('button', { name: '대기열에서 빼기' });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]);
+    expect(onLeave).toHaveBeenCalledWith('11가1111');
+    expect(screen.getByText('이탈')).toBeInTheDocument();
+  });
+});

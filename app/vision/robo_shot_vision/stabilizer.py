@@ -9,6 +9,9 @@
   · 같은 상태가 계속되면 resend_interval초마다 한 번만 다시 보낸다
   → 매 프레임 PUT /car를 보내지 않는다 (서버 payment 행이 쌓이지 않게).
 - forget_after초 동안 안 보인 차량은 잊는다 (다음에 오면 다시 '처음').
+  이때 서버에 보낸 적 있는 차량이면 이탈(reason="left")을 한 번 보고한다
+  → 주문 전에 떠난 차량이나 OCR 오독으로 생긴 가짜 차량이 대기열을 막지 않게.
+  (주유 중 차량은 가려져서 못 보는 것일 수 있어 서버가 무시한다)
 """
 
 from collections import deque
@@ -30,7 +33,7 @@ class Report:
     car_num: str
     line_num: int
     is_line: bool
-    reason: str  # new | changed | resend
+    reason: str  # new | changed | resend | left
 
 
 class Stabilizer:
@@ -39,7 +42,7 @@ class Stabilizer:
         stable_frames: int = 5,
         window: float = 2.0,
         resend_interval: float = 30.0,
-        forget_after: float = 10.0,
+        forget_after: float = 15.0,
     ):
         self.stable_frames = stable_frames
         self.window = window
@@ -78,12 +81,17 @@ class Stabilizer:
             self._sent[plate] = (state, now)
             reports.append(Report(car_num=plate, line_num=state[0], is_line=state[1], reason=reason))
 
-        self._forget(now)
+        reports += self._forget(now)
         return reports
 
-    def _forget(self, now: float) -> None:
+    def _forget(self, now: float) -> list[Report]:
+        left: list[Report] = []
         for plate, seen in list(self._last_seen.items()):
             if now - seen > self.forget_after:
                 self._last_seen.pop(plate, None)
                 self._history.pop(plate, None)
-                self._sent.pop(plate, None)
+                sent = self._sent.pop(plate, None)
+                if sent is not None:
+                    (line_num, _), _ = sent
+                    left.append(Report(car_num=plate, line_num=line_num, is_line=False, reason="left"))
+        return left

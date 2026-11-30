@@ -7,6 +7,7 @@ import type {
   CarVisitResponse,
   CompleteFuelingResponse,
   FuelType,
+  LeaveCarResponse,
   LineNum,
 } from '@/types/api';
 import { request } from './apiClient';
@@ -39,6 +40,11 @@ export async function completeFueling(carNum: string): Promise<string | null> {
     method: 'PUT',
   });
   return res.next_car_num;
+}
+
+/** 라인 이탈(대기열에서 빼기). 비전이 차량을 못 보게 되면 보내는 요청과 같다. */
+export async function leaveCar(carNum: string): Promise<LeaveCarResponse> {
+  return request<LeaveCarResponse>(`/car/${encodeURIComponent(carNum)}/leave`, { method: 'PUT' });
 }
 
 export async function getCar(carNum: string): Promise<CarDetail> {

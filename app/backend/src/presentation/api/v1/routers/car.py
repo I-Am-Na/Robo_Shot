@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from src.application.car.dto import VisitCarInput
 from src.application.car.use_cases import (
     CompleteFuelingUseCase,
+    LeaveCarUseCase,
     ListCarsUseCase,
     OrderFuelTypeUseCase,
     PayUseCase,
@@ -13,6 +14,7 @@ from src.application.car.use_cases import (
 )
 from src.core.dependencies import (
     get_complete_fueling_use_case,
+    get_leave_car_use_case,
     get_list_cars_use_case,
     get_order_fuel_type_use_case,
     get_pay_use_case,
@@ -27,6 +29,7 @@ from src.presentation.api.v1.schemas import (
     CarVisitResponse,
     CompleteFuelingResponse,
     FuelTypeOrderRequest,
+    LeaveCarResponse,
     PayRequest,
 )
 
@@ -108,6 +111,24 @@ async def complete_fueling(
         return JSONResponse(status_code=500, content={"success": False, "message": str(exc)})
     logger.info("fueling completed car_num=%s next=%s", car_num, result.next_car_num)
     return CompleteFuelingResponse(**result.model_dump())
+
+
+@router.put("/car/{car_num}/leave", response_model=LeaveCarResponse)
+async def leave_car(
+    car_num: str,
+    use_case: LeaveCarUseCase = Depends(get_leave_car_use_case),
+):
+    """라인 이탈. ready/waiting 차량은 대기열에서 빠지고(left), ready였다면 다음 대기 차량이 ready가 된다.
+    주유 중(paid) 차량은 바꾸지 않는다(message=ignored). 비전이 차량을 일정 시간 못 보면 호출한다."""
+    try:
+        result = await use_case.execute(car_num)
+    except CarNotFoundError as exc:
+        return JSONResponse(status_code=404, content={"success": False, "message": str(exc)})
+    except Exception as exc:
+        logger.exception("PUT /car/{car_num}/leave failed")
+        return JSONResponse(status_code=500, content={"success": False, "message": str(exc)})
+    logger.info("car left car_num=%s result=%s next=%s", car_num, result.message, result.next_car_num)
+    return LeaveCarResponse(**result.model_dump())
 
 
 @router.get("/car", response_model=CarListResponse)

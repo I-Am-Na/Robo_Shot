@@ -25,6 +25,13 @@ class CompleteFuelingOutput(BaseModel):
     next_car_num: str | None = None  # 이어서 ready가 된 차량. 없으면 None
 
 
+class LeaveCarOutput(BaseModel):
+    success: bool
+    message: str  # left | ignored (주유 중)
+    status: str | None = None
+    next_car_num: str | None = None  # 이 차량이 ready였다면 이어서 ready가 된 차량
+
+
 class CarSummary(BaseModel):
     car_num: str
     is_line: bool

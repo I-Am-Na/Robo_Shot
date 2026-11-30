@@ -21,6 +21,13 @@ class CarVisitResponse(BaseModel):
     status: str | None = Field(None, description="처리 후 차량 상태(ready | waiting | done | null)")
 
 
+class LeaveCarResponse(BaseModel):
+    success: bool
+    message: str = Field(..., description="left(대기열에서 빠짐) | ignored(주유 중이라 무시)")
+    status: str | None = None
+    next_car_num: str | None = Field(None, description="이어서 ready가 된 차량. 없으면 null")
+
+
 class CompleteFuelingResponse(BaseModel):
     success: bool
     message: str

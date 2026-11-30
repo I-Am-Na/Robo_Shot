@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { completeFueling, listCars, visitCar } from '@/services/carService';
+import { completeFueling, leaveCar, listCars, visitCar } from '@/services/carService';
 import { resetData, type ResetScope } from '@/services/devService';
 import type { CarItem, LineNum } from '@/types/api';
 
@@ -9,7 +9,7 @@ interface CarState {
   /** 마지막으로 조회에 성공한 시각 */
   lastFetchedAt: Date | null;
   error: string | null;
-  /** 주유 완료 요청 중인 차량번호 */
+  /** 주유 완료·대기열 빼기 요청 중인 차량번호 */
   completing: string | null;
   /** 차량 진입 요청 중 여부 */
   entering: boolean;
@@ -23,6 +23,7 @@ interface CarState {
   setHideDone: (hide: boolean) => void;
   reset: (scope: ResetScope) => Promise<void>;
   complete: (carNum: string) => Promise<void>;
+  leave: (carNum: string) => Promise<void>;
   enter: (carNum: string, lineNum: LineNum, isLine: boolean) => Promise<void>;
 }
 
@@ -79,6 +80,23 @@ export const useCarStore = create<CarState>((set, get) => ({
       set({ lastAction: `${carNum} 주유 완료 → 다음 차량: ${next ?? '없음'}` });
     } catch (e) {
       set({ error: errorMessage(e), lastAction: `${carNum} 완료 실패: ${errorMessage(e)}` });
+    } finally {
+      set({ completing: null });
+      await get().fetchCars();
+    }
+  },
+  leave: async (carNum) => {
+    set({ completing: carNum });
+    try {
+      const res = await leaveCar(carNum);
+      set({
+        lastAction:
+          res.message === 'ignored'
+            ? `${carNum}: 주유 중이라 대기열에서 빼지 않았습니다`
+            : `${carNum} 대기열에서 뺌 → 다음 차량: ${res.next_car_num ?? '없음'}`,
+      });
+    } catch (e) {
+      set({ error: errorMessage(e), lastAction: `${carNum} 대기열 빼기 실패: ${errorMessage(e)}` });
     } finally {
       set({ completing: null });
       await get().fetchCars();

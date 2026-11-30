@@ -15,7 +15,7 @@
   "stable_frames": 5,
   "window": 2.0,
   "resend_interval": 30.0,
-  "forget_after": 10.0,
+  "forget_after": 15.0,
 
   "lines": [
     {

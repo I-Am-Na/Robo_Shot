@@ -45,6 +45,12 @@ export interface CompleteFuelingResponse extends BaseResponse {
   next_car_num: string | null;
 }
 
+/** PUT /car/{car_num}/leave. message: 'left'(대기열에서 빠짐) | 'ignored'(주유 중이라 무시) */
+export interface LeaveCarResponse extends BaseResponse {
+  status: string | null;
+  next_car_num: string | null;
+}
+
 export interface CarDetail {
   car_num: string;
   is_line: boolean;

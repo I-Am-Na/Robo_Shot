@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from src.application.car.dto import (
     CarSummary,
     CompleteFuelingOutput,
+    LeaveCarOutput,
     RobotTask,
     VisitCarInput,
     VisitCarOutput,
@@ -12,7 +13,7 @@ from src.application.car.dto import (
 from src.application.unit_of_work import UnitOfWork
 from src.domain.car.entities import Car
 from src.domain.car.exceptions import CarNotFoundError
-from src.domain.car.value_objects import BUSY_STATUSES, STATUS_PAID, STATUS_WAITING, FuelType
+from src.domain.car.value_objects import BUSY_STATUSES, STATUS_PAID, STATUS_READY, STATUS_WAITING, FuelType
 from src.domain.payment.entities import Payment
 
 
@@ -20,7 +21,8 @@ class VisitCarUseCase:
     """차량 감지(YOLO) 처리.
 
     - car: car_num 기준으로 없으면 생성, 있으면 업데이트
-    - payment: 요청마다 1건 추가
+    - payment(방문기록): 라인에 정상 진입해 대기열에 들어갈 때만 1건 추가.
+      같은 차량을 다시 보내는 요청(비전 재전송)으로는 쌓이지 않는다.
     - 대기열: 라인에 정상 진입한 차량은 ready(로봇이 비어 있음) 또는 waiting(앞 차량 주유 중)이 된다.
       이미 대기열에 있는 차량은 상태를 바꾸지 않는다.
 
@@ -63,7 +65,8 @@ class VisitCarUseCase:
                     )
                     message = "updated"
 
-                if car.should_enter_queue(now, self._done_window):
+                new_visit = car.should_enter_queue(now, self._done_window)
+                if new_visit:
                     robot_busy = False
                     for busy_status in BUSY_STATUSES:
                         if await self._uow.cars.list_by_status(busy_status):
@@ -72,7 +75,8 @@ class VisitCarUseCase:
                     car.enter_queue(robot_busy=robot_busy, now=now)
 
                 await self._uow.cars.save(car)
-                await self._uow.payments.add(Payment(car_num=car.car_num, paid_at=now))
+                if new_visit:
+                    await self._uow.payments.add(Payment(car_num=car.car_num, paid_at=now))
                 await self._uow.commit()
             except Exception:
                 await self._uow.rollback()
@@ -112,6 +116,51 @@ class CompleteFuelingUseCase:
         return CompleteFuelingOutput(
             success=True,
             message="fueling completed",
+            next_car_num=next_car.car_num if next_car else None,
+        )
+
+
+class LeaveCarUseCase:
+    """차량 라인 이탈 (비전이 일정 시간 못 보면 보고, 또는 관리자가 대기열에서 뺌).
+
+    - ready/waiting 차량은 left가 되어 대기열에서 빠진다.
+    - 빠진 차량이 ready였다면 가장 먼저 기다린 waiting 차량이 ready가 된다.
+    - 주유 중(paid) 차량은 바꾸지 않는다.
+    """
+
+    def __init__(self, uow: UnitOfWork, clock: Callable[[], datetime], queue_lock: asyncio.Lock):
+        self._uow = uow
+        self._clock = clock
+        self._lock = queue_lock
+
+    async def execute(self, car_num: str) -> LeaveCarOutput:
+        async with self._lock:
+            now = self._clock()
+            try:
+                car = await self._uow.cars.find_by_car_num(car_num)
+                if car is None:
+                    raise CarNotFoundError(car_num)
+                was_ready = car.status == STATUS_READY
+                if not car.leave(now):
+                    return LeaveCarOutput(success=True, message="ignored", status=car.status)
+                await self._uow.cars.save(car)
+
+                next_car = None
+                if was_ready:
+                    waiting = await self._uow.cars.list_by_status(STATUS_WAITING)
+                    if waiting:
+                        next_car = waiting[0]
+                        next_car.promote(now)
+                        await self._uow.cars.save(next_car)
+
+                await self._uow.commit()
+            except Exception:
+                await self._uow.rollback()
+                raise
+        return LeaveCarOutput(
+            success=True,
+            message="left",
+            status=car.status,
             next_car_num=next_car.car_num if next_car else None,
         )
 
