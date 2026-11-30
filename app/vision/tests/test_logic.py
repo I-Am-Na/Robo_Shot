@@ -111,11 +111,26 @@ def test_resend_interval():
     assert [r.reason for r in reports] == ["new", "resend"]
 
 
-def test_forgets_car_that_left():
+def test_forgets_car_that_left_and_reports_leave_once():
     stab = Stabilizer(stable_frames=3, window=1.0, forget_after=3.0)
     assert len(feed(stab, 5)) == 1
-    stab.update([], 10.0)  # 오래 안 보임
-    assert [r.reason for r in feed(stab, 5, t0=20.0)] == ["new"]
+    assert stab.update([], 2.0) == []  # 잠깐 가려짐: 아직 이탈 아님
+    assert stab.update([], 10.0) == [Report("12가3456", 1, False, "left")]  # 오래 안 보임
+    assert stab.update([], 11.0) == []  # 한 번만
+    assert [r.reason for r in feed(stab, 5, t0=20.0)] == ["new"]  # 다시 오면 새 방문
+
+
+def test_unsent_misread_disappearing_is_not_reported():
+    stab = Stabilizer(stable_frames=5, forget_after=3.0)
+    stab.update([obs(plate="12가3458")], 0.0)  # 확정 전 오독
+    assert stab.update([], 10.0) == []
+
+
+def test_sent_misread_is_reported_left_when_correct_plate_takes_over():
+    stab = Stabilizer(stable_frames=3, window=1.0, forget_after=3.0)
+    feed(stab, 5, plate="12가3458")  # 오독이 확정돼 서버에 등록됨
+    reports = feed(stab, 60, t0=0.5)  # 이후 올바른 번호만 읽힘
+    assert ("12가3458", "left") in [(r.car_num, r.reason) for r in reports]
 
 
 # --- pipeline ---
@@ -140,7 +155,7 @@ class FakeSender:
     def __init__(self, fail=False):
         self.calls, self.fail = [], fail
 
-    def visit(self, report):
+    def send(self, report):
         if self.fail:
             raise RuntimeError("server down")
         self.calls.append(report)
@@ -214,3 +229,12 @@ def test_config_rejects_bad_line(tmp_path):
     p.write_text(json.dumps({"typo_key": 1}), encoding="utf-8")
     with pytest.raises(ValueError, match="알 수 없는 설정"):
         load_config(p)
+
+
+def test_pipeline_sends_leave_after_car_disappears():
+    sender = FakeSender()
+    p = make([det()], sender=sender)
+    run(p, 10)
+    p.detector.detections = []
+    p.process(None, 30.0)
+    assert [r.reason for r in sender.calls] == ["new", "left"]

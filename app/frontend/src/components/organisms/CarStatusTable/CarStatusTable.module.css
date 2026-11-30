@@ -43,6 +43,11 @@
 .action {
   width: 1%;
   text-align: right;
+  white-space: nowrap;
+}
+
+.action > * + * {
+  margin-left: var(--space-2);
 }
 
 .empty {

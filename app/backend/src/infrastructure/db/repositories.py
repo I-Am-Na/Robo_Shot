@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domain.car.entities import Car
@@ -53,6 +53,15 @@ class SqlAlchemyCarRepository(CarRepository):
         )
         return [_to_entity(row) for row in rows]
 
+    async def clear_all_statuses(self) -> int:
+        res = await self._session.execute(
+            update(CarModel).values(status=None, status_updated_at=None, fuel_type=None)
+        )
+        return res.rowcount
+
+    async def delete_all(self) -> int:
+        return (await self._session.execute(delete(CarModel))).rowcount
+
     async def list_by_status(self, status: str) -> list[Car]:
         rows = await self._session.scalars(
             select(CarModel)
@@ -72,6 +81,9 @@ class SqlAlchemyPaymentRepository(PaymentRepository):
         await self._session.flush()
         payment.id = row.id
         return payment
+
+    async def delete_all(self) -> int:
+        return (await self._session.execute(delete(PaymentModel))).rowcount
 
     async def find_latest_by_car_num(self, car_num: str) -> Payment | None:
         row = await self._session.scalar(
@@ -137,6 +149,9 @@ class SqlAlchemyRobotActionRepository(RobotActionRepository):
             setattr(row, f, getattr(action, f))
         await self._session.flush()
         return action
+
+    async def delete_all(self) -> int:
+        return (await self._session.execute(delete(RobotActionModel))).rowcount
 
     async def list_recent(self, limit: int, car_num: str | None = None) -> list[RobotAction]:
         stmt = select(RobotActionModel)

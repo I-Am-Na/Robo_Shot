@@ -45,6 +45,12 @@ export interface CompleteFuelingResponse extends BaseResponse {
   next_car_num: string | null;
 }
 
+/** PUT /car/{car_num}/leave. message: 'left'(대기열에서 빠짐) | 'ignored'(주유 중이라 무시) */
+export interface LeaveCarResponse extends BaseResponse {
+  status: string | null;
+  next_car_num: string | null;
+}
+
 export interface CarDetail {
   car_num: string;
   is_line: boolean;
@@ -56,4 +62,26 @@ export interface CarDetail {
 
 export interface CarGetResponse extends BaseResponse {
   car: CarDetail | null;
+}
+
+/** GET /robot/actions 의 한 행 (로봇 주유 실행 기록) */
+export interface RobotAction {
+  id: number;
+  car_num: string;
+  line_num: LineNum;
+  fuel_type: string;
+  amount: number;
+  /** requested | running | succeeded | failed | canceled | rejected */
+  status: string;
+  step: string | null;
+  step_index: number | null;
+  step_count: number | null;
+  message: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface RobotActionListResponse extends BaseResponse {
+  actions: RobotAction[];
 }

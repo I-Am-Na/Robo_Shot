@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.application.car.use_cases import (
     CompleteFuelingUseCase,
     GetRobotTaskUseCase,
+    LeaveCarUseCase,
     ListCarsUseCase,
     OrderFuelTypeUseCase,
     PayUseCase,
@@ -18,6 +19,7 @@ from src.application.robot_action.use_cases import (
     ListRobotActionsUseCase,
     UpdateRobotActionUseCase,
 )
+from src.application.dev.use_cases import ResetDataUseCase
 from src.core.config import settings
 from src.infrastructure.db.session import get_session
 from src.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
@@ -41,6 +43,10 @@ def get_visit_car_use_case(session: AsyncSession = Depends(get_session)) -> Visi
 
 def get_complete_fueling_use_case(session: AsyncSession = Depends(get_session)) -> CompleteFuelingUseCase:
     return CompleteFuelingUseCase(SqlAlchemyUnitOfWork(session), clock=now_local, queue_lock=_queue_lock)
+
+
+def get_leave_car_use_case(session: AsyncSession = Depends(get_session)) -> LeaveCarUseCase:
+    return LeaveCarUseCase(SqlAlchemyUnitOfWork(session), clock=now_local, queue_lock=_queue_lock)
 
 
 def get_list_cars_use_case(session: AsyncSession = Depends(get_session)) -> ListCarsUseCase:
@@ -69,3 +75,7 @@ def get_update_robot_action_use_case(session: AsyncSession = Depends(get_session
 
 def get_list_robot_actions_use_case(session: AsyncSession = Depends(get_session)) -> ListRobotActionsUseCase:
     return ListRobotActionsUseCase(SqlAlchemyUnitOfWork(session))
+
+
+def get_reset_data_use_case(session: AsyncSession = Depends(get_session)) -> ResetDataUseCase:
+    return ResetDataUseCase(SqlAlchemyUnitOfWork(session))

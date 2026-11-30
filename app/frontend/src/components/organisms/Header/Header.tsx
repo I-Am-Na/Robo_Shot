@@ -12,6 +12,12 @@ export function Header() {
         <NavLink to="/" end className={({ isActive }) => (isActive ? styles.active : styles.link)}>
           대시보드
         </NavLink>
+        <a href="/kiosk/1" target="_blank" rel="noreferrer" className={styles.link}>
+          고객 화면 1번
+        </a>
+        <a href="/kiosk/2" target="_blank" rel="noreferrer" className={styles.link}>
+          고객 화면 2번
+        </a>
       </nav>
     </header>
   );

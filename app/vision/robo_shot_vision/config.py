@@ -26,7 +26,7 @@ class Config:
     stable_frames: int = 5  # window초 안에 같은 판단이 몇 번 나와야 확정할지
     window: float = 2.0
     resend_interval: float = 30.0
-    forget_after: float = 10.0
+    forget_after: float = 15.0
 
     # 라인 구역 (픽셀 좌표 다각형). calibrate 도구로 찍어서 넣는다.
     lines: list[LineZone] = field(default_factory=list)

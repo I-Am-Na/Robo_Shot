@@ -5,6 +5,7 @@ from src.domain.car.exceptions import CarNotReadyError
 from src.domain.car.value_objects import (
     QUEUE_STATUSES,
     STATUS_DONE,
+    STATUS_LEFT,
     STATUS_PAID,
     STATUS_READY,
     STATUS_WAITING,
@@ -22,6 +23,8 @@ class Car:
         ready   --QR 결제 완료--> paid   : 로봇이 polling으로 받아 주유 시작
         paid    --주유 완료--> done
         waiting --앞 차량 완료--> ready (먼저 기다린 차량부터)
+        ready/waiting --라인 이탈--> left : 주문 전에 떠난 차량. ready였다면 다음 waiting 차량이 ready
+        paid    --라인 이탈--> (변화 없음) : 주유 중에는 카메라가 가려져도 상태를 바꾸지 않는다
     """
 
     car_num: str
@@ -100,6 +103,19 @@ class Car:
         if self.status != STATUS_READY:
             raise CarNotReadyError(self.car_num, self.status)
         self.fuel_type = fuel_type
+
+    def leave(self, now: datetime) -> bool:
+        """라인 이탈. 바뀌었으면 True, 주유 중(paid)이라 무시했으면 False.
+
+        주유 중에는 로봇 팔·사람에 번호판이 가려 이탈로 잘못 보고될 수 있어 상태를 바꾸지 않는다.
+        """
+        if self.status == STATUS_PAID:
+            return False
+        self.is_line = False
+        self.updated_at = now
+        if self.status in (STATUS_READY, STATUS_WAITING):
+            self._set_status(STATUS_LEFT, now)
+        return True
 
     def promote(self, now: datetime) -> None:
         """대기 중인 차량을 주유 준비 상태로 올린다."""

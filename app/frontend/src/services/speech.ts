@@ -4,6 +4,10 @@ export const FUELING_START_MESSAGE = '주유를 시작합니다. 유종과 금�
 export const ORDER_RETRY_MESSAGE = '잘 듣지 못했습니다. 유종과 금액을 다시 말씀해주세요';
 export const PAYMENT_QR_MESSAGE = '화면의 QR 코드로 결제해주세요';
 export const PAID_MESSAGE = '결제가 완료되었습니다. 주유를 시작합니다';
+export const DONE_MESSAGE = '주유가 끝났습니다. 안녕히 가세요';
+export const WAITING_MESSAGE = '앞 차량 주유가 끝나면 바로 시작합니다. 잠시 기다려 주세요';
+export const FAULT_MESSAGE = '주유를 마치지 못했습니다. 관리자가 확인할 때까지 차 안에서 기다려 주세요';
+export const EMERGENCY_MESSAGE = '긴급 정지를 요청했습니다. 차에서 내리지 말고 기다려 주세요';
 
 export function isSpeechSupported(): boolean {
   return typeof window !== 'undefined' && 'speechSynthesis' in window;

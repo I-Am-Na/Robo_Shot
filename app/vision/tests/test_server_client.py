@@ -13,9 +13,12 @@ class FakeServer(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         n = int(self.headers.get("Content-Length") or 0)
-        body = json.loads(self.rfile.read(n).decode("utf-8"))
+        raw = self.rfile.read(n).decode("utf-8")
+        body = json.loads(raw) if raw else None
         FakeServer.calls.append((self.path, body))
-        if body["line_num"] == 3:
+        if self.path.endswith("/leave"):
+            code, res = 200, {"success": True, "message": "left", "status": "left", "next_car_num": None}
+        elif body["line_num"] == 3:
             code, res = 422, {"success": False, "message": "line_num: Input should be 1 or 2"}
         else:
             code, res = 200, {"success": True, "message": "created", "status": "ready"}
@@ -53,3 +56,16 @@ def test_visit_error_message(client):
 def test_visit_connection_error():
     with pytest.raises(ServerError, match="연결 실패"):
         ServerClient("http://127.0.0.1:1", timeout=0.5).visit(Report("12가3456", 1, True, "new"))
+
+
+def test_send_left_calls_leave_endpoint(client):
+    res = client.send(Report("12가3456", 1, False, "left"))
+    assert res["message"] == "left"
+    path, body = FakeServer.calls[-1]
+    assert path == "/car/12%EA%B0%803456/leave"  # 한글 번호판은 URL 인코딩
+    assert body is None
+
+
+def test_send_new_calls_put_car(client):
+    client.send(Report("12가3456", 1, True, "new"))
+    assert FakeServer.calls[-1] == ("/car", {"car_num": "12가3456", "is_line": True, "line_num": 1})

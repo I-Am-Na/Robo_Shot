@@ -1,0 +1,94 @@
+import { act, render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import type { CarItem, RobotAction } from '@/types/api';
+import { useCarStore } from '@/stores/useCarStore';
+import { useOrderStore } from '@/stores/useOrderStore';
+import { KioskPage } from './KioskPage';
+
+let cars: CarItem[] = [];
+let action: RobotAction | null = null;
+vi.mock('@/services/carService', () => ({
+  listCars: vi.fn(async () => cars),
+  completeFueling: vi.fn(),
+  visitCar: vi.fn(),
+  orderFuelType: vi.fn(async () => undefined),
+}));
+vi.mock('@/services/robotService', () => ({ getLatestRobotAction: vi.fn(async () => action) }));
+vi.mock('@/services/speech', async (orig) => ({ ...(await orig<object>()), speak: vi.fn(async () => undefined), unlockSpeech: vi.fn() }));
+
+const now = () => new Date().toISOString();
+const car = (over: Partial<CarItem>): CarItem => ({
+  car_num: '12가3456', is_line: true, line_num: 2, fuel_type: '휘발유', status: 'ready',
+  updated_at: now(), status_updated_at: now(), ...over,
+});
+
+async function tick() {
+  await act(async () => {
+    await useCarStore.getState().fetchCars();
+    await vi.advanceTimersByTimeAsync(1600);
+  });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  cars = [];
+  action = null;
+  useCarStore.setState({ cars: [], lastFetchedAt: null });
+  useOrderStore.setState({ carNum: null });
+});
+afterEach(() => vi.useRealTimers());
+
+it('moves through idle → order → payment → robot steps → done for its own line', async () => {
+  render(
+    <MemoryRouter initialEntries={['/kiosk/2']}>
+      <Routes><Route path="/kiosk/:line" element={<KioskPage />} /></Routes>
+    </MemoryRouter>,
+  );
+  await tick();
+  expect(screen.getByText('2번 라인 정지선에 맞춰 차를 세워 주세요')).toBeInTheDocument();
+
+  cars = [car({ line_num: 1, car_num: '99하9999' })]; // 다른 라인 차량은 무시
+  await tick();
+  expect(screen.getByText('2번 라인 정지선에 맞춰 차를 세워 주세요')).toBeInTheDocument();
+
+  cars = [car({})];
+  await tick();
+  expect(screen.getByText('유종과 금액을 선택해 주세요')).toBeInTheDocument();
+
+  await act(async () => {
+    await useOrderStore.getState().submitOrder({ fuelType: '휘발유', amount: 50000 });
+  });
+  expect(screen.getByText('결제 확인을 기다리는 중')).toBeInTheDocument();
+  expect(screen.getByTitle('결제 QR 코드')).toBeInTheDocument();
+
+  cars = [car({ status: 'paid' })];
+  await tick();
+  expect(screen.getAllByText('로봇의 시작 신호를 기다리고 있습니다').length).toBeGreaterThan(0);
+
+  action = {
+    id: 1, car_num: '12가3456', line_num: 2, fuel_type: '휘발유', amount: 50000, status: 'running',
+    step: '주유', step_index: 5, step_count: 7, message: null, created_at: now(), started_at: now(), finished_at: null,
+  };
+  await tick();
+  await tick();
+  expect(screen.getByText('노즐을 연결하고 연료를 넣고 있습니다')).toBeInTheDocument();
+
+  cars = [car({ status: 'done', status_updated_at: now() })];
+  action = { ...action, status: 'succeeded', step_index: 7 };
+  await tick();
+  await tick();
+  expect(screen.getByText('주유가 끝났습니다')).toBeInTheDocument();
+  expect(screen.getByText('앞쪽 출구로 천천히 출발해 주세요')).toBeInTheDocument();
+});
+
+it('waiting car on this line sees queue screen', async () => {
+  cars = [car({ status: 'paid', line_num: 1, car_num: '11가1111' }), car({ status: 'waiting' })];
+  render(
+    <MemoryRouter initialEntries={['/kiosk/2']}>
+      <Routes><Route path="/kiosk/:line" element={<KioskPage />} /></Routes>
+    </MemoryRouter>,
+  );
+  await tick();
+  expect(screen.getByText('앞 차량 주유가 끝나면 바로 시작합니다')).toBeInTheDocument();
+  expect(screen.getByText('1번 라인 차량을 주유하고 있습니다')).toBeInTheDocument();
+});

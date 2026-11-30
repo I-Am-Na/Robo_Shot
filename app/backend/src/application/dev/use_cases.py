@@ -1,0 +1,41 @@
+from dataclasses import dataclass
+from typing import Literal
+
+from src.application.unit_of_work import UnitOfWork
+
+ResetScope = Literal["status", "all"]
+
+
+@dataclass(frozen=True)
+class ResetResult:
+    scope: ResetScope
+    cars: int  # status: 상태를 비운 차량 수 / all: 삭제한 차량 수
+    payments: int
+    robot_actions: int
+
+
+class ResetDataUseCase:
+    """개발용 테스트 데이터 정리.
+
+    status: 차량은 남기고 대기열·주유 상태(status, status_updated_at)와 유종을 비운다.
+            진행 중이던 로봇 실행 기록도 함께 지운다 (상태가 사라지면 의미가 없어서).
+    all   : 로봇 실행 기록 → 방문기록 → 차량 순서로 전부 삭제 (외래키 순서).
+    """
+
+    def __init__(self, uow: UnitOfWork):
+        self._uow = uow
+
+    async def execute(self, scope: ResetScope) -> ResetResult:
+        try:
+            robot_actions = await self._uow.robot_actions.delete_all()
+            if scope == "status":
+                payments = 0
+                cars = await self._uow.cars.clear_all_statuses()
+            else:
+                payments = await self._uow.payments.delete_all()
+                cars = await self._uow.cars.delete_all()
+            await self._uow.commit()
+        except Exception:
+            await self._uow.rollback()
+            raise
+        return ResetResult(scope=scope, cars=cars, payments=payments, robot_actions=robot_actions)

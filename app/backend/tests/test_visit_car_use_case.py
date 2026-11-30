@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from src.application.car.dto import VisitCarInput
-from src.application.car.use_cases import CompleteFuelingUseCase, ListCarsUseCase, VisitCarUseCase
+from src.application.car.use_cases import CompleteFuelingUseCase, LeaveCarUseCase, ListCarsUseCase, VisitCarUseCase
 from src.application.unit_of_work import UnitOfWork
 from src.domain.car.entities import Car
 from src.domain.car.exceptions import CarNotFoundError, CarNotReadyError
@@ -32,6 +32,16 @@ class InMemoryCarRepository(CarRepository):
     async def list_recent(self, limit: int) -> list[Car]:
         return sorted(self.items.values(), key=lambda c: c.updated_at, reverse=True)[:limit]
 
+    async def clear_all_statuses(self) -> int:
+        for c in self.items.values():
+            c.status = c.status_updated_at = c.fuel_type = None
+        return len(self.items)
+
+    async def delete_all(self) -> int:
+        n = len(self.items)
+        self.items.clear()
+        return n
+
     async def list_by_status(self, status: str) -> list[Car]:
         cars = [c for c in self.items.values() if c.status == status]
         return sorted(cars, key=lambda c: (c.status_updated_at, c.id))
@@ -53,6 +63,11 @@ class InMemoryPaymentRepository(PaymentRepository):
         mine = [p for p in self.items if p.car_num == car_num]
         return max(mine, key=lambda p: (p.paid_at, p.id)) if mine else None
 
+    async def delete_all(self) -> int:
+        n = len(self.items)
+        self.items.clear()
+        return n
+
     async def save(self, payment: Payment) -> Payment:
         return payment  # 같은 객체를 들고 있으므로 수정 사항이 그대로 반영된다
 
@@ -72,6 +87,11 @@ class InMemoryRobotActionRepository(RobotActionRepository):
     async def save(self, action: RobotAction) -> RobotAction:
         self.items[action.id] = action
         return action
+
+    async def delete_all(self) -> int:
+        n = len(self.items)
+        self.items.clear()
+        return n
 
     async def list_recent(self, limit: int, car_num: str | None = None) -> list[RobotAction]:
         rows = [a for a in self.items.values() if car_num is None or a.car_num == car_num]
@@ -118,6 +138,7 @@ class Station:
         lock = asyncio.Lock()
         self.visit_uc = VisitCarUseCase(self.uow, clock=self.clock, queue_lock=lock, done_window=DONE_WINDOW)
         self.complete_uc = CompleteFuelingUseCase(self.uow, clock=self.clock, queue_lock=lock)
+        self.leave_uc = LeaveCarUseCase(self.uow, clock=self.clock, queue_lock=lock)
 
     async def visit(self, car_num: str, is_line: bool = True, line_num: int = 1, **kw):
         return await self.visit_uc.execute(
@@ -126,6 +147,9 @@ class Station:
 
     async def complete(self, car_num: str):
         return await self.complete_uc.execute(car_num)
+
+    async def leave(self, car_num: str):
+        return await self.leave_uc.execute(car_num)
 
     def status(self, car_num: str) -> str | None:
         return self.uow.cars.items[car_num].status
@@ -145,7 +169,7 @@ async def test_creates_car_and_adds_payment_when_car_not_exists():
 
 
 @pytest.mark.asyncio
-async def test_updates_car_and_adds_another_payment_when_car_exists():
+async def test_updates_car_without_new_visit_record_when_not_entering_queue():
     uow = FakeUnitOfWork()
     uow.cars.items["12가3456"] = Car(id=1, car_num="12가3456", is_line=True, line_num=1, updated_at=T1)
     s = Station(uow, now=T2)
@@ -154,7 +178,7 @@ async def test_updates_car_and_adds_another_payment_when_car_exists():
     car = uow.cars.items["12가3456"]
     assert (car.is_line, car.line_num, car.updated_at) == (False, 2, T2)
     assert len(uow.cars.items) == 1
-    assert len(uow.payments.items) == 1
+    assert len(uow.payments.items) == 0  # 라인 진입(is_line=True)이 아니면 방문기록 없음
 
 
 @pytest.mark.asyncio
@@ -421,3 +445,91 @@ async def test_pay_rejected_unless_ready():
         await _pay_uc(s).execute("11가1111", FuelType.GASOLINE, 50000)
     with pytest.raises(CarNotFoundError):
         await _pay_uc(s).execute("99하9999", FuelType.GASOLINE, 50000)
+
+
+# --- 방문기록: 대기열에 들어갈 때만 ---
+
+@pytest.mark.asyncio
+async def test_resending_same_car_does_not_pile_up_visit_records():
+    s = Station()
+    for _ in range(5):  # 비전이 30초마다 다시 보냄
+        await s.visit("12가3456")
+        s.clock.tick(30)
+    assert len(s.uow.payments.items) == 1
+
+
+@pytest.mark.asyncio
+async def test_approach_zone_report_is_not_a_visit_until_car_stops_on_line():
+    s = Station()
+    await s.visit("12가3456", is_line=False)
+    assert len(s.uow.payments.items) == 0
+    await s.visit("12가3456", is_line=True)
+    assert len(s.uow.payments.items) == 1
+
+
+@pytest.mark.asyncio
+async def test_returning_after_leaving_is_a_new_visit():
+    s = Station()
+    await s.visit("12가3456")
+    await s.leave("12가3456")
+    s.clock.tick(60)
+    out = await s.visit("12가3456")
+    assert out.status == "ready"
+    assert len(s.uow.payments.items) == 2
+
+
+# --- 라인 이탈 ---
+
+@pytest.mark.asyncio
+async def test_ready_car_leaving_frees_robot_for_next_waiting_car():
+    s = Station()
+    await s.visit("11가1111", line_num=1)
+    s.clock.tick(5)
+    await s.visit("22나2222", line_num=2)
+    assert s.status("22나2222") == "waiting"
+
+    s.clock.tick(5)
+    out = await s.leave("11가1111")
+    assert (out.message, out.status, out.next_car_num) == ("left", "left", "22나2222")
+    assert s.status("11가1111") == "left"
+    assert s.uow.cars.items["11가1111"].is_line is False
+    assert s.status("22나2222") == "ready"
+
+
+@pytest.mark.asyncio
+async def test_waiting_car_leaving_does_not_promote_anyone():
+    s = Station()
+    await s.visit("11가1111", line_num=1)
+    await s.visit("22나2222", line_num=2)
+    out = await s.leave("22나2222")
+    assert (out.message, out.next_car_num) == ("left", None)
+    assert s.status("11가1111") == "ready"
+    assert s.status("22나2222") == "left"
+
+
+@pytest.mark.asyncio
+async def test_paid_car_leave_is_ignored():
+    s = Station()
+    await s.visit("11가1111")
+    await _pay_uc(s).execute("11가1111", FuelType.GASOLINE, 50000)
+    out = await s.leave("11가1111")
+    assert (out.message, out.status) == ("ignored", "paid")
+    assert s.uow.cars.items["11가1111"].is_line is True
+
+
+@pytest.mark.asyncio
+async def test_new_car_is_ready_after_ghost_car_left():
+    """OCR 오독으로 생긴 가짜 차량이 이탈 처리되면 다음 차량이 막히지 않는다."""
+    s = Station()
+    await s.visit("12가3458")  # 오독
+    s.clock.tick(20)
+    await s.leave("12가3458")
+    out = await s.visit("12가3456", line_num=2)
+    assert out.status == "ready"
+
+
+@pytest.mark.asyncio
+async def test_leave_unknown_car():
+    s = Station()
+    with pytest.raises(CarNotFoundError):
+        await s.leave("99하9999")

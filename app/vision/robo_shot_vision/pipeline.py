@@ -1,4 +1,4 @@
-"""프레임 1장 처리: 검출 → OCR → 형식 보정 → 라인 판단 → 확정 → 서버 전송.
+"""프레임 1장 처리: 검출 → OCR → 형식 보정 → 라인 판단 → 확정 → 서버 전송(진입 PUT /car, 이탈 PUT /car/{번호}/leave).
 
 모델·카메라·HTTP와 분리되어 있어서 가짜 detector/reader/client로 테스트한다.
 """
@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 class VisitSender(Protocol):
-    def visit(self, report: Report) -> dict: ...
+    def send(self, report: Report) -> dict: ...
 
 
 @dataclass
@@ -90,8 +90,8 @@ class Pipeline:
                 result.sent.append((report, None, None))
                 continue
             try:
-                result.sent.append((report, self.sender.visit(report), None))
+                result.sent.append((report, self.sender.send(report), None))
             except Exception as e:  # 서버 오류가 나도 영상 처리는 계속한다
-                logger.warning("PUT /car 실패: %s", e)
+                logger.warning("서버 전송 실패: %s", e)
                 result.sent.append((report, None, str(e)))
         return result
