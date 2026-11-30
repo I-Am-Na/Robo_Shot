@@ -14,7 +14,7 @@ import {
 } from '@/services/speech';
 import { isRecognitionSupported } from '@/services/speechRecognition';
 import { useCarStore } from '@/stores/useCarStore';
-import { useOrderStore, type OrderPhase } from '@/stores/useOrderStore';
+import { REASK_DELAY_MS, useOrderStore, wait, type OrderPhase } from '@/stores/useOrderStore';
 import { KioskPage } from '@/pages/KioskPage';
 import styles from './DashboardPage.module.css';
 
@@ -37,6 +37,11 @@ export function DashboardPage() {
   const readyCar = cars.find((c) => c.status === 'ready') ?? null;
   const { setCar } = order;
   useEffect(() => setCar(readyCar?.car_num ?? null), [readyCar?.car_num, setCar]);
+  // 서버 AI 음성(OpenAI + 팀 에이전트)을 쓸 수 있으면 그걸로, 아니면 브라우저 음성으로
+  useEffect(() => {
+    void useOrderStore.getState().initVoice();
+  }, []);
+  const agentVoice = order.voiceMode === 'agent';
 
   // 음성 안내: 브라우저 정책상 페이지를 열 때마다 한 번 눌러서 켜야 소리가 난다.
   const [voiceOn, setVoiceOn] = useState(false);
@@ -59,9 +64,15 @@ export function DashboardPage() {
 
   /** 마이크로 주문을 받는다. 못 알아들으면 AUTO_RETRY번까지 다시 묻는다. */
   const takeOrder = useCallback(async () => {
-    const { listen } = useOrderStore.getState();
+    const { listen, converse, voiceMode } = useOrderStore.getState();
+    if (voiceMode === 'agent') {
+      await converse(); // AI 에이전트가 안내·복창·확인까지 한다
+      return;
+    }
     let phase = await listen();
     for (let i = 0; phase === 'retry' && i < AUTO_RETRY && voiceOnRef.current; i++) {
+      await wait(REASK_DELAY_MS); // 대답이 없을 때 바로 다시 묻지 않고 REASK_DELAY_MS(2초) 쉰다
+      if (!voiceOnRef.current) break;
       await say(ORDER_RETRY_MESSAGE);
       phase = await listen();
     }
@@ -70,6 +81,7 @@ export function DashboardPage() {
 
   // 차량이 주유 준비(ready)가 되면: 안내 음성 → 마이크로 주문 받기
   const announce = useCallback(async () => {
+    if (useOrderStore.getState().voiceMode === 'agent') return takeOrder();
     await speak(FUELING_START_MESSAGE);
     if (isRecognitionSupported()) await takeOrder();
   }, [takeOrder]);
@@ -145,7 +157,7 @@ export function DashboardPage() {
           error={order.error}
           order={order.order}
           paymentUrl={order.paymentUrl}
-          canListen={isRecognitionSupported()}
+          canListen={agentVoice || isRecognitionSupported()}
           onListen={takeOrder}
           showTextInput={DEV_TOOLS}
           onSubmitText={submitText}

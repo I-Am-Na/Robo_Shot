@@ -9,7 +9,7 @@ import logging
 from src.infrastructure.db.migrations import add_missing_columns
 from src.infrastructure.db.models import Base
 from src.infrastructure.db.session import engine
-from src.presentation.api.v1.routers import car, dev, robot
+from src.presentation.api.v1.routers import car, dev, robot, voice
 
 
 @asynccontextmanager
@@ -37,3 +37,4 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 app.include_router(car.router)
 app.include_router(robot.router)
 app.include_router(dev.router)
+app.include_router(voice.router)

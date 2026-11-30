@@ -31,7 +31,7 @@ import {
 } from '@/services/speech';
 import { isRecognitionSupported } from '@/services/speechRecognition';
 import { useCarStore } from '@/stores/useCarStore';
-import { useOrderStore } from '@/stores/useOrderStore';
+import { REASK_DELAY_MS, useOrderStore, wait } from '@/stores/useOrderStore';
 import type { LineNum, RobotAction } from '@/types/api';
 import { computeStage, queuePosition, type KioskStage } from '@/utils/kioskStage';
 
@@ -99,6 +99,12 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
   const orderCar = car?.status === 'ready' ? car.car_num : null;
   useEffect(() => setCar(orderCar), [orderCar, setCar]);
 
+  // 서버 AI 음성(OpenAI + 팀 에이전트)을 쓸 수 있으면 그걸로, 아니면 브라우저 음성으로
+  useEffect(() => {
+    if (!embedded) void useOrderStore.getState().initVoice();
+  }, [embedded]);
+  const agentVoice = order.voiceMode === 'agent';
+
   // 결제 후·완료 직후에는 로봇 실행 기록도 확인한다 (로봇 노드가 없으면 기록 없음)
   const actionCar = car && (car.status === 'paid' || car.status === 'done') ? car.car_num : null;
   const pollAction = useCallback(() => {
@@ -118,9 +124,15 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
   }, []);
 
   const takeOrder = useCallback(async () => {
-    const { listen } = useOrderStore.getState();
+    const { listen, converse, voiceMode } = useOrderStore.getState();
+    if (voiceMode === 'agent') {
+      await converse(); // AI 에이전트가 첫 안내·되묻기·복창·확인을 직접 한다
+      return;
+    }
     let phase = await listen();
     for (let i = 0; phase === 'retry' && i < AUTO_RETRY && voiceRef.current; i++) {
+      await wait(REASK_DELAY_MS); // 대답이 없을 때 바로 다시 묻지 않고 REASK_DELAY_MS(2초) 쉰다
+      if (!voiceRef.current) break;
       await say(ORDER_RETRY_MESSAGE);
       phase = await listen();
     }
@@ -135,6 +147,10 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
     if (prev === null || prev === stage) return; // 페이지를 연 순간의 상태는 안내하지 않는다
     if (stage === 'order') {
       void (async () => {
+        if (useOrderStore.getState().voiceMode === 'agent') {
+          if (voiceRef.current) await takeOrder(); // 첫 안내도 에이전트가 한다
+          return;
+        }
         await say(FUELING_START_MESSAGE);
         if (voiceRef.current && isRecognitionSupported()) await takeOrder();
       })();
@@ -188,7 +204,8 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
           phase={order.phase}
           transcript={order.transcript}
           error={order.error}
-          canListen={isRecognitionSupported()}
+          agentReply={agentVoice ? order.agentReply : null}
+          canListen={agentVoice || isRecognitionSupported()}
           onListen={takeOrder}
           onSubmitOrder={(o) => void useOrderStore.getState().submitOrder(o)}
         />

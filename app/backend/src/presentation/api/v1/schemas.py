@@ -120,3 +120,48 @@ class RobotActionListResponse(BaseModel):
     success: bool
     message: str
     actions: list[RobotActionItem] = []
+
+
+# ---- AI 음성 주문 ----
+
+class VoiceStatusResponse(BaseModel):
+    success: bool
+    message: str
+    enabled: bool = Field(..., description="true면 키오스크가 AI 에이전트로 주문을 받는다")
+    stt: str = Field("browser", description="듣기: browser(브라우저가 인식해 글자를 보냄) | openai(녹음을 서버로)")
+    tts: str = Field("browser", description="읽기: browser(브라우저 내장 음성) | openai(서버 mp3)")
+
+
+class VoiceStartRequest(BaseModel):
+    car_num: str = Field(..., min_length=1, max_length=20)
+
+
+class VoiceTurnRequest(BaseModel):
+    car_num: str = Field(..., min_length=1, max_length=20)
+    audio_b64: str | None = Field(None, max_length=4_000_000, description="녹음 파일(base64). stt=openai")
+    text: str | None = Field(None, max_length=200, description="브라우저가 인식한 글자. stt=browser")
+    mime_type: str = Field("audio/webm", max_length=50)
+
+
+class VoiceTtsRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=300)
+
+
+class VoiceReplyResponse(BaseModel):
+    success: bool
+    message: str
+    reply_text: str | None = None
+    audio_b64: str | None = Field(None, description="mp3 (base64)")
+    phase: str | None = Field(None, description="collecting | confirming | confirmed | canceled")
+    intent: str | None = None
+    transcript: str | None = Field(None, description="음성 인식 결과")
+    should_show_qr: bool = False
+    fuel_type: str | None = None
+    amount: int | None = None
+    liters: float | None = None
+
+
+class VoiceTtsResponse(BaseModel):
+    success: bool
+    message: str
+    audio_b64: str | None = None
