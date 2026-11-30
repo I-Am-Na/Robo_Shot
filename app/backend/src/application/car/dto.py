@@ -48,3 +48,4 @@ class RobotTask(BaseModel):
     line_num: int | None = None
     fuel_type: FuelType | None = None
     amount: int | None = None
+    unit_price: float | None = None  # 모의 주유 단가(원/L)

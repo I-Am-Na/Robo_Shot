@@ -24,6 +24,7 @@ setup(
         "console_scripts": [
             "server_bridge = robo_shot_bridge.server_bridge_node:main",
             "fueling_action_server = robo_shot_bridge.fueling_action_server:main",
+            "fuel_motion_server = robo_shot_bridge.fuel_motion_server:main",
         ],
     },
 )

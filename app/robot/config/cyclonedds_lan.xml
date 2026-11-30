@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Robo_Shot: 같은 망의 PC(서버·비전·로봇)끼리 ROS2로 통신할 때 쓰는 CycloneDDS 설정.
+  PC마다 다른 값은 환경 변수로 넣는다 (robo_shot_env.sh 가 설정):
+    ROBO_SHOT_IFACE      이 PC의 망 장치 (예: wlp0s20f3, enp3s0, VPN이면 tailscale0)
+    ROBO_SHOT_SERVER_IP  서버 PC IP
+    ROBO_SHOT_VISION_IP  비전 PC IP
+  멀티캐스트로 자동으로 찾고, 멀티캐스트를 막는 망을 대비해 상대 IP도 직접 지정한다.
+-->
+<CycloneDDS xmlns="https://cdds.io/config"
+            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+            xsi:schemaLocation="https://cdds.io/config https://raw.githubusercontent.com/eclipse-cyclonedds/cyclonedds/master/etc/cyclonedds.xsd">
+  <Domain id="any">
+    <General>
+      <Interfaces>
+        <NetworkInterface name="${ROBO_SHOT_IFACE}" priority="default" multicast="default"/>
+      </Interfaces>
+      <AllowMulticast>spdp</AllowMulticast>
+      <!-- VPN(Tailscale MTU 1280)에서도 조각나지 않게 작게 보낸다. 같은 망에서도 문제없음 -->
+      <MaxMessageSize>1200B</MaxMessageSize>
+    </General>
+    <Discovery>
+      <ParticipantIndex>auto</ParticipantIndex>
+      <MaxAutoParticipantIndex>60</MaxAutoParticipantIndex>
+      <Peers>
+        <Peer address="${ROBO_SHOT_SERVER_IP}"/>
+        <Peer address="${ROBO_SHOT_VISION_IP}"/>
+      </Peers>
+    </Discovery>
+    <Internal>
+      <SocketReceiveBufferSize min="10MB"/>
+      <SocketSendBufferSize min="10MB"/>
+    </Internal>
+  </Domain>
+</CycloneDDS>

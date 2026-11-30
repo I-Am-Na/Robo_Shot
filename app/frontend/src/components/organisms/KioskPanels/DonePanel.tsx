@@ -7,8 +7,10 @@ import { Check, ScenePanel } from './ScenePanel';
 export interface DonePanelProps {
   amount: number | null;
   fuelType: string | null;
-  /** 로봇이 7단계(노즐 회수·주유구 닫기)까지 모두 끝냈다고 보고했는지 */
+  /** 로봇이 11단계(노즐 반납·캡·커버 닫기·대기 자세)까지 모두 끝냈다고 보고했는지 */
   robotConfirmed: boolean;
+  /** 로봇이 보고한 최종 주유 금액·주유량 (보고가 없으면 null) */
+  dispensed?: number | null;
   liters?: number | null;
 }
 
@@ -20,7 +22,7 @@ const RECEIPTS: { key: Receipt; label: string; note: string }[] = [
 ];
 
 /** 6 · 완료. 출발 안내는 로봇의 분리 완료 보고가 있을 때만. */
-export function DonePanel({ amount, fuelType, robotConfirmed, liters = null }: DonePanelProps) {
+export function DonePanel({ amount, fuelType, robotConfirmed, dispensed = null, liters = null }: DonePanelProps) {
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const chosen = RECEIPTS.find((r) => r.key === receipt);
   return (
@@ -45,7 +47,7 @@ export function DonePanel({ amount, fuelType, robotConfirmed, liters = null }: D
         <p className={styles.lead}>이용해 주셔서 감사합니다.</p>
 
         <div style={{ marginTop: 40 }}>
-          <Figures amount={amount} fuelType={fuelType} liters={liters} />
+          <Figures fuelType={fuelType} paid={amount} dispensed={dispensed} liters={liters} mock />
         </div>
 
         <div role="group" aria-labelledby="k-receipt" className={styles.group} style={{ marginTop: 36 }}>

@@ -21,6 +21,7 @@ from src.application.robot_action.use_cases import (
 )
 from src.application.dev.use_cases import ResetDataUseCase
 from src.core.config import settings
+from src.domain.car.value_objects import FuelType
 from src.infrastructure.db.session import get_session
 from src.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 
@@ -62,7 +63,13 @@ def get_pay_use_case(session: AsyncSession = Depends(get_session)) -> PayUseCase
 
 
 def get_robot_task_use_case(session: AsyncSession = Depends(get_session)) -> GetRobotTaskUseCase:
-    return GetRobotTaskUseCase(SqlAlchemyUnitOfWork(session))
+    return GetRobotTaskUseCase(
+        SqlAlchemyUnitOfWork(session),
+        unit_prices={
+            FuelType.GASOLINE: settings.mock_unit_price_gasoline,
+            FuelType.DIESEL: settings.mock_unit_price_diesel,
+        },
+    )
 
 
 def get_create_robot_action_use_case(session: AsyncSession = Depends(get_session)) -> CreateRobotActionUseCase:

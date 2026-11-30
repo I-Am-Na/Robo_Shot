@@ -1,0 +1,17 @@
+# 단계 2  주유구 캡을 돌려 뺀다. (cap_open)
+# 먼저: 커버 열림, 빈손 / 끝나면: 캡을 들고 있음
+# 보정된 고정 좌표로 움직인다. 실패하면 그 자리에서 멈추고 결과를 돌려준다.
+
+# ==== Goal ====
+uint8 line_num       # 1|2 : 라인마다 보정된 좌표가 다르다
+float32 speed_scale  # 0~1, 0이면 기본 속도
+---
+# ==== Result ====
+bool   success
+string error_code   # "" | NOT_AUTONOMOUS | NOT_CALIBRATED | WRONG_ORDER | MOTION_FAILED | STOPPED | CANCELED
+string message
+uint8  holding      # 끝난 뒤 그리퍼에 든 것 (명령 기준, 센서 확인 아님): 0 없음 | 1 캡 | 2 노즐
+---
+# ==== Feedback ====
+string phase        # 동작 안의 세부 단계 (예: 접근, 파지, 회전, 후퇴)
+float32 progress    # 0~1 (모르면 0)

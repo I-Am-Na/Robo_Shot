@@ -37,7 +37,7 @@ export function LineOverview({ myLine, busyLine }: LineOverviewProps) {
       {lane(1)}
       {lane(2)}
       <circle cx="500" cy="300" r="44" fill="var(--k-soft)" stroke="var(--k-ink)" strokeWidth="3" />
-      <polyline points={`500,300 ${mid.x},${mid.y} ${tip.x},${tip.y}`} fill="none" stroke="var(--k-ink2)" strokeWidth="14" strokeLinecap="round" strokeLinejoin="round" className={styles.arm} />
+      <polyline points={`500,300 ${mid.x},${mid.y} ${tip.x},${tip.y}`} fill="none" stroke="var(--k-green-dark)" strokeWidth="14" strokeLinecap="round" strokeLinejoin="round" className={styles.arm} />
       <circle cx="500" cy="300" r="14" fill="var(--k-sheet)" stroke="var(--k-ink)" strokeWidth="3" />
       <text x="500" y="390" textAnchor="middle" fontSize="24" fill="var(--k-muted)">주유 로봇</text>
     </svg>

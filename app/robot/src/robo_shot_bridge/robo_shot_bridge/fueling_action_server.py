@@ -1,64 +1,72 @@
-"""Fueling 액션 서버 (주유 로봇 동작).
+"""Fueling 액션 서버 (주유 순서 노드): 주유 1건을 받아 11단계 동작 액션을 차례로 부른다.
 
-지금은 각 단계를 step_seconds만큼 기다리는 시뮬레이션이다.
-TODO(규진): 아래 _step_* 함수 안을 두산 로봇팔 실제 동작으로 바꾼다.
-            각 함수는 성공하면 그냥 return, 실패하면 FuelingStepError를 던지면 된다.
+  server_bridge ──Fueling──▶ [이 노드] ──CoverOpen → CapOpen → … → GoHome──▶ fuel_motion_server
 
-- 한 번에 1건만 수행한다. 주유 중에 들어온 goal은 거절한다.
-- 취소 요청을 받으면 다음 단계로 넘어가기 전에 멈춘다.
+- 단계가 바뀔 때마다 Fueling 피드백(step, step_index, step_count)을 보낸다.
+- 6단계(모의 주유)에서는 금액·리터가 올라가는 피드백을 그대로 전달한다.
+- 한 단계라도 실패하면 그 자리에서 멈추고 failed_step / error_code 로 결과를 보낸다.
+  노즐·캡을 든 채 자동으로 되돌리지 않는다 (관리자 확인).
+- 한 번에 1건만. 주유 중에 온 goal은 거절한다.
+- /robo_shot/robot/state (RobotState) 를 state_period 마다 발행한다.
 
 파라미터
-  action_name   (string, 기본 fueling)
-  step_seconds  (double, 기본 1.0) 시뮬레이션 단계당 시간
+  action_name         (기본 fueling)
+  default_unit_price  goal.unit_price 가 0일 때 쓸 모의 단가 원/L (기본 1700.0)
+  wait_server_s       동작 액션 서버를 기다리는 시간 (기본 5.0)
+  state_period        상태 발행 주기 초 (기본 0.5)
 """
 
 import threading
 import time
 
 import rclpy
-from rclpy.action import ActionServer, CancelResponse, GoalResponse
+from action_msgs.msg import GoalStatus
+from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 
+from robo_shot_interfaces import action as actions
 from robo_shot_interfaces.action import Fueling
+from robo_shot_interfaces.msg import RobotState
+from robo_shot_bridge.motion_steps import STEP_COUNT, STEPS, Step
 
 FUEL_TYPES = ("휘발유", "경유")
 
 
-class FuelingStepError(Exception):
-    pass
+class StepFailed(Exception):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
 
 
-class FuelingActionServer(Node):
+class FuelingSequencer(Node):
     def __init__(self) -> None:
         super().__init__("fueling_action_server")
         self.declare_parameter("action_name", "fueling")
-        self.declare_parameter("step_seconds", 1.0)
-        self._step_seconds = float(self.get_parameter("step_seconds").value)
+        self.declare_parameter("default_unit_price", 1700.0)
+        self.declare_parameter("wait_server_s", 5.0)
+        self.declare_parameter("state_period", 0.5)
+        self._default_price = float(self.get_parameter("default_unit_price").value)
+        self._wait_server_s = float(self.get_parameter("wait_server_s").value)
 
+        group = ReentrantCallbackGroup()
+        self._motion_clients = {
+            s.key: ActionClient(self, getattr(actions, s.action), s.ros_name, callback_group=group) for s in STEPS
+        }
         self._busy = threading.Lock()
-        # README 시스템 흐름의 주유 시퀀스
-        self._steps = [
-            ("주유구 커버 개방", self._step_open_cover),
-            ("주유캡 개방·거치", self._step_open_cap),
-            ("노즐 파지", self._step_grip_nozzle),
-            ("노즐 삽입", self._step_insert_nozzle),
-            ("주유", self._step_fuel),
-            ("노즐 회수·거치", self._step_return_nozzle),
-            ("주유캡·커버 체결", self._step_close_cap_and_cover),
-        ]
+        self._state = RobotState()
+        self._state_pub = self.create_publisher(RobotState, "/robo_shot/robot/state", 10)
+        self.create_timer(float(self.get_parameter("state_period").value), self._publish_state, callback_group=group)
 
         self._server = ActionServer(
-            self,
-            Fueling,
-            self.get_parameter("action_name").value,
+            self, Fueling, self.get_parameter("action_name").value,
             execute_callback=self._execute,
             goal_callback=self._on_goal,
             cancel_callback=lambda _: CancelResponse.ACCEPT,
-            callback_group=ReentrantCallbackGroup(),
+            callback_group=group,
         )
-        self.get_logger().info("Fueling 액션 서버 준비 (시뮬레이션 모드)")
+        self.get_logger().info(f"Fueling 순서 노드 준비 ({STEP_COUNT}단계)")
 
     # --- goal 접수 ---
 
@@ -78,64 +86,115 @@ class FuelingActionServer(Node):
         result = Fueling.Result()
         if not self._busy.acquire(blocking=False):
             goal_handle.abort()
-            result.success, result.message = False, "busy"
+            result.success, result.error_code, result.message = False, "BUSY", "busy"
             return result
-        try:
-            self.get_logger().info(f"주유 시작: {goal.car_num} {goal.line_num}번 라인 {goal.fuel_type} {goal.amount}원")
-            feedback = Fueling.Feedback()
-            feedback.step_count = len(self._steps)
-            for i, (name, step) in enumerate(self._steps, start=1):
-                if goal_handle.is_cancel_requested:
-                    goal_handle.canceled()
-                    result.success, result.message = False, f"canceled before '{name}'"
-                    return result
-                feedback.step, feedback.step_index = name, i
-                goal_handle.publish_feedback(feedback)
-                step(goal)
 
-            goal_handle.succeed()
-            result.success, result.message = True, "fueling completed"
-            self.get_logger().info(f"주유 완료: {goal.car_num}")
-            return result
-        except FuelingStepError as e:
-            goal_handle.abort()
-            result.success, result.message = False, str(e)
-            self.get_logger().error(f"주유 실패: {goal.car_num}: {e}")
+        price = goal.unit_price if goal.unit_price > 0 else self._default_price
+        feedback = Fueling.Feedback()
+        feedback.step_count = STEP_COUNT
+        self._set_state(RobotState.MODE_RUNNING, car_num=goal.car_num, error_code="")
+        self.get_logger().info(f"주유 시작: {goal.car_num} {goal.line_num}번 라인 {goal.fuel_type} {goal.amount}원 ({price}원/L)")
+        try:
+            for step in STEPS:
+                if goal_handle.is_cancel_requested:
+                    raise StepFailed("CANCELED", f"'{step.name}' 전에 취소")
+                feedback.step, feedback.step_index = step.name, step.index
+                goal_handle.publish_feedback(feedback)
+                self._set_state(step_index=step.index, step=step.name)
+
+                def on_feedback(msg, step=step):
+                    if step.key == "dispense":
+                        feedback.dispensed_amount = msg.feedback.dispensed_amount
+                        feedback.dispensed_liters = msg.feedback.dispensed_liters
+                        goal_handle.publish_feedback(feedback)
+
+                res = self._call(step, self._goal_for(step, goal, price), on_feedback, goal_handle)
+                if hasattr(res, "holding"):
+                    self._state.holding = res.holding
+                if step.key == "dispense":
+                    result.dispensed_amount, result.dispensed_liters = res.dispensed_amount, res.dispensed_liters
+                elif step.key == "pump_place":
+                    result.nozzle_returned = True
+                elif step.key == "cover_close":
+                    result.port_closed = True
+                elif step.key == "go_home":
+                    result.arm_home = True
+        except StepFailed as e:
+            current = feedback.step_index
+            result.success, result.failed_step, result.error_code = False, current, e.code
+            result.message = f"{current}단계 {feedback.step}: {e}"
+            if e.code == "CANCELED" and goal_handle.is_cancel_requested:
+                goal_handle.canceled()
+            else:
+                goal_handle.abort()
+            mode = RobotState.MODE_STOPPED if e.code == "STOPPED" else RobotState.MODE_FAULT
+            self._set_state(mode, error_code=e.code)
+            self.get_logger().error(f"주유 실패: {goal.car_num} {result.message} [{e.code}]")
             return result
         finally:
             self._busy.release()
 
-    # --- 주유 단계 (TODO(규진): 실제 로봇 동작으로 교체) ---
+        goal_handle.succeed()
+        result.success, result.message = True, "fueling completed"
+        self._set_state(RobotState.MODE_IDLE, car_num="", step_index=0, step="", error_code="")
+        self.get_logger().info(f"주유 완료: {goal.car_num} {result.dispensed_amount}원 {result.dispensed_liters}L")
+        return result
 
-    def _simulate(self, seconds: float | None = None) -> None:
-        time.sleep(self._step_seconds if seconds is None else seconds)
+    def _goal_for(self, step: Step, goal: Fueling.Goal, price: float):
+        msg = getattr(actions, step.action).Goal()
+        if step.key == "dispense":
+            msg.fuel_type, msg.amount, msg.unit_price = goal.fuel_type, goal.amount, float(price)
+            return msg
+        if step.uses_line:
+            msg.line_num = goal.line_num
+        if step.uses_fuel:
+            msg.fuel_type = goal.fuel_type
+        return msg
 
-    def _step_open_cover(self, goal: Fueling.Goal) -> None:
-        self._simulate()
+    def _call(self, step: Step, goal_msg, on_feedback, parent):
+        """동작 액션 1개를 보내고 끝날 때까지 기다린다. 실패면 StepFailed."""
+        client = self._motion_clients[step.key]
+        if not client.wait_for_server(timeout_sec=self._wait_server_s):
+            raise StepFailed("MOTION_SERVER_UNAVAILABLE", f"{step.ros_name} 액션 서버가 없습니다.")
 
-    def _step_open_cap(self, goal: Fueling.Goal) -> None:
-        self._simulate()
+        handle = self._wait(client.send_goal_async(goal_msg, feedback_callback=on_feedback))
+        if handle is None or not handle.accepted:
+            raise StepFailed("REJECTED", f"{step.name} 요청이 거절되었습니다 (다른 동작 중).")
 
-    def _step_grip_nozzle(self, goal: Fueling.Goal) -> None:
-        self._simulate()
+        result_future = handle.get_result_async()
+        while not result_future.done():
+            if parent.is_cancel_requested:
+                handle.cancel_goal_async()
+            time.sleep(0.05)
+        wrapped = result_future.result()
+        res = wrapped.result
+        if wrapped.status != GoalStatus.STATUS_SUCCEEDED or not res.success:
+            raise StepFailed(res.error_code or f"STATUS_{wrapped.status}", res.message or "동작 실패")
+        return res
 
-    def _step_insert_nozzle(self, goal: Fueling.Goal) -> None:
-        self._simulate()
+    @staticmethod
+    def _wait(future, timeout: float = 10.0):
+        end = time.monotonic() + timeout
+        while not future.done() and time.monotonic() < end:
+            time.sleep(0.02)
+        return future.result() if future.done() else None
 
-    def _step_fuel(self, goal: Fueling.Goal) -> None:
-        # 실제로는 goal.amount(원)만큼 주유. 시뮬레이션은 2단계 분량 시간.
-        self._simulate(self._step_seconds * 2)
+    # --- 상태 ---
 
-    def _step_return_nozzle(self, goal: Fueling.Goal) -> None:
-        self._simulate()
+    def _set_state(self, mode: int | None = None, **fields) -> None:
+        if mode is not None:
+            self._state.mode = mode
+        for k, v in fields.items():
+            setattr(self._state, k, v)
 
-    def _step_close_cap_and_cover(self, goal: Fueling.Goal) -> None:
-        self._simulate()
+    def _publish_state(self) -> None:
+        self._state.stamp = self.get_clock().now().to_msg()
+        self._state_pub.publish(self._state)
 
 
 def main(args=None) -> None:
     rclpy.init(args=args)
-    node = FuelingActionServer()
+    node = FuelingSequencer()
     executor = MultiThreadedExecutor()
     executor.add_node(node)
     try:

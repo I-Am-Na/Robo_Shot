@@ -57,6 +57,7 @@ async def get_robot_task(use_case: GetRobotTaskUseCase = Depends(get_robot_task_
         line_num=task.line_num,
         fuel_type=task.fuel_type.value if task.fuel_type else None,
         amount=task.amount,
+        unit_price=task.unit_price,
     )
 
 

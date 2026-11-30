@@ -16,6 +16,7 @@ class RobotTask:
     line_num: int | None = None
     fuel_type: str | None = None
     amount: int | None = None
+    unit_price: float | None = None  # 모의 주유 단가(원/L). 서버 설정값
 
 
 class ServerError(Exception):
@@ -55,6 +56,7 @@ class ServerClient:
             line_num=body.get("line_num"),
             fuel_type=body.get("fuel_type"),
             amount=body.get("amount"),
+            unit_price=body.get("unit_price"),
         )
 
     def complete(self, car_num: str) -> str | None:
@@ -82,11 +84,14 @@ class ServerClient:
         step_index: int | None = None,
         step_count: int | None = None,
         message: str | None = None,
+        dispensed_amount: int | None = None,
+        dispensed_liters: float | None = None,
     ) -> None:
         """status: running | succeeded | failed | canceled | rejected"""
         payload = {"status": status}
         for key, value in (("step", step), ("step_index", step_index), ("step_count", step_count),
-                           ("message", message)):
+                           ("message", message), ("dispensed_amount", dispensed_amount),
+                           ("dispensed_liters", dispensed_liters)):
             if value is not None:
                 payload[key] = value
         self._request("PUT", f"/robot/actions/{action_id}", payload)

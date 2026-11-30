@@ -20,6 +20,8 @@ def _detail(a: RobotAction) -> RobotActionDetail:
         step_index=a.step_index,
         step_count=a.step_count,
         message=a.message,
+        dispensed_amount=a.dispensed_amount,
+        dispensed_liters=a.dispensed_liters,
         created_at=a.created_at,
         started_at=a.started_at,
         finished_at=a.finished_at,
@@ -71,6 +73,8 @@ class UpdateRobotActionUseCase:
                 step_index=data.step_index,
                 step_count=data.step_count,
                 message=data.message,
+                dispensed_amount=data.dispensed_amount,
+                dispensed_liters=data.dispensed_liters,
             )
             await self._uow.robot_actions.save(action)
             await self._uow.commit()

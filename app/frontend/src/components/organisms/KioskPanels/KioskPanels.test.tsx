@@ -7,7 +7,7 @@ import { doorFor, poseFor } from './robotSteps';
 
 describe('robot step → scene', () => {
   it.each([
-    [null, 'rest'], [1, 'approach'], [3, 'approach'], [4, 'reach'], [5, 'reach'], [6, 'approach'], [7, 'rest'],
+    [null, 'rest'], [1, 'approach'], [4, 'approach'], [5, 'reach'], [6, 'reach'], [7, 'approach'], [10, 'approach'], [11, 'rest'],
   ])('step %s → %s', (step, pose) => {
     expect(poseFor(step as number | null)).toBe(pose);
   });
@@ -15,12 +15,14 @@ describe('robot step → scene', () => {
   it('door opens only while robot works', () => {
     expect(doorFor(null, false)).toBe('closed');
     expect(doorFor(2, false)).toBe('open');
-    expect(doorFor(7, true)).toBe('sealed');
+    expect(doorFor(9, false)).toBe('open'); // 커버는 10단계에 닫힘
+    expect(doorFor(11, false)).toBe('closed');
+    expect(doorFor(11, true)).toBe('sealed');
   });
 });
 
 describe('FuelingPanel', () => {
-  const base = { isLine: true, robotStepCount: 7, amount: 50000, fuelType: '휘발유' };
+  const base = { isLine: true, robotStepCount: 11, amount: 50000, fuelType: '휘발유' };
 
   it('without robot report: does not claim the robot is moving', () => {
     render(<FuelingPanel {...base} stage="connecting" robotStep={null} />);
@@ -28,18 +30,28 @@ describe('FuelingPanel', () => {
     expect(screen.getByText('로봇 보고 전')).toBeInTheDocument();
   });
 
-  it('with robot step 5: fueling, amount big, liters not invented', () => {
-    render(<FuelingPanel {...base} stage="fueling" robotStep={5} />);
+  it('step 6 without dispense report: nothing invented', () => {
+    render(<FuelingPanel {...base} stage="fueling" robotStep={6} />);
     expect(screen.getByRole('heading', { name: '주유 중입니다' })).toBeInTheDocument();
     expect(screen.getByText('노즐을 연결하고 연료를 넣고 있습니다')).toBeInTheDocument();
-    expect(screen.getByText('로봇 작업 5 / 7')).toBeInTheDocument();
-    expect(screen.getByText('50,000')).toBeInTheDocument();
+    expect(screen.getByText('로봇 작업 6 / 11')).toBeInTheDocument();
+    expect(screen.getByText('결제 50,000원 중')).toBeInTheDocument();
     expect(screen.getByText('로봇이 주유량을 보내면 표시됩니다')).toBeInTheDocument();
   });
 
-  it('shows liters when reported', () => {
-    render(<FuelingPanel {...base} stage="fueling" robotStep={5} liters={18.42} />);
-    expect(screen.getByText('18.4')).toBeInTheDocument();
+  it('shows reported mock amount and liters rising toward the paid amount', () => {
+    render(<FuelingPanel {...base} stage="fueling" robotStep={6} dispensed={17000} liters={10} />);
+    expect(screen.getByText('17,000')).toBeInTheDocument();
+    expect(screen.getByText('10.0')).toBeInTheDocument();
+    expect(screen.getByText('모의 주유 값 (단가로 계산)')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: '결제 금액 대비 주유 진행' })).toHaveAttribute('aria-valuenow', '34');
+  });
+
+  it('customer wording follows the 11 robot steps', () => {
+    const { rerender } = render(<FuelingPanel {...base} stage="connecting" robotStep={2} />);
+    expect(screen.getAllByText('주유구 캡을 열고 있습니다').length).toBeGreaterThan(0);
+    rerender(<FuelingPanel {...base} stage="disconnecting" robotStep={10} />);
+    expect(screen.getAllByText('주유구 커버를 닫고 있습니다').length).toBeGreaterThan(0);
   });
 });
 
@@ -60,7 +72,7 @@ describe('DonePanel / EmergencyPanel', () => {
 
   it('emergency without robot response does not say stopped', () => {
     const onCallAdmin = vi.fn();
-    render(<EmergencyPanel robotStep={5} amount={50000} stopConfirmed={false} onCallAdmin={onCallAdmin} />);
+    render(<EmergencyPanel robotStep={6} amount={50000} stopConfirmed={false} onCallAdmin={onCallAdmin} />);
     expect(screen.queryByText('로봇이 멈췄습니다')).not.toBeInTheDocument();
     expect(screen.getByText('정지를 요청했습니다.')).toBeInTheDocument();
     expect(screen.getByText('노즐이 주유구에 연결된 상태입니다.', { exact: false })).toBeInTheDocument();

@@ -72,6 +72,7 @@ class RobotTaskResponse(BaseModel):
     line_num: int | None = Field(None, description="주유 라인(1 또는 2)")
     fuel_type: str | None = Field(None, description="휘발유 | 경유")
     amount: int | None = Field(None, description="결제 금액(원)")
+    unit_price: float | None = Field(None, description="모의 주유 단가(원/L). 실제 가격 아님")
 
 
 class RobotActionCreateRequest(BaseModel):
@@ -87,6 +88,8 @@ class RobotActionUpdateRequest(BaseModel):
     step_index: int | None = Field(None, ge=1)
     step_count: int | None = Field(None, ge=1)
     message: str | None = Field(None, max_length=255, description="결과 메시지·실패 이유")
+    dispensed_amount: int | None = Field(None, ge=0, description="모의 주유 금액(원), 6단계에서 증가")
+    dispensed_liters: float | None = Field(None, ge=0, description="모의 주유량(L)")
 
 
 class RobotActionItem(BaseModel):
@@ -100,6 +103,8 @@ class RobotActionItem(BaseModel):
     step_index: int | None
     step_count: int | None
     message: str | None
+    dispensed_amount: int | None = None
+    dispensed_liters: float | None = None
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None

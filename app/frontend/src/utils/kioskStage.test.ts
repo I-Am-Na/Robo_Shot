@@ -10,7 +10,7 @@ const car = (over: Partial<CarItem>): CarItem => ({
 });
 const action = (over: Partial<RobotAction>): RobotAction => ({
   id: 1, car_num: '12가3456', line_num: 2, fuel_type: '휘발유', amount: 50000, status: 'running',
-  step: null, step_index: null, step_count: 7, message: null, created_at: at(-3), started_at: at(-3),
+  step: null, step_index: null, step_count: 11, message: null, created_at: at(-3), started_at: at(-3),
   finished_at: null, ...over,
 });
 const stage = (cars: CarItem[], extra: Partial<Parameters<typeof computeStage>[0]> = {}) =>
@@ -38,9 +38,10 @@ describe('computeStage', () => {
 
   it.each([
     [2, 'connecting', 3],
-    [5, 'fueling', 4],
-    [6, 'disconnecting', 5],
+    [5, 'connecting', 3],
+    [6, 'fueling', 4],
     [7, 'disconnecting', 5],
+    [11, 'disconnecting', 5],
   ])('paid + robot step %i → %s', (robotStep, expected, step) => {
     const r = stage([car({ status: 'paid' })], { action: action({ step_index: robotStep }) });
     expect(r).toMatchObject({ stage: expected, step, robotStep, robotConfirmed: true });
@@ -58,7 +59,7 @@ describe('computeStage', () => {
   it('done is shown for a while, confirmed only with succeeded report', () => {
     const done = car({ status: 'done', status_updated_at: at(-10) });
     expect(stage([done])).toMatchObject({ stage: 'done', step: 7, robotConfirmed: false });
-    expect(stage([done], { action: action({ status: 'succeeded', step_index: 7 }) }).robotConfirmed).toBe(true);
+    expect(stage([done], { action: action({ status: 'succeeded', step_index: 11 }) }).robotConfirmed).toBe(true);
     const old = car({ status: 'done', status_updated_at: new Date(NOW - DONE_HOLD_MS - 1000).toISOString() });
     expect(stage([old]).stage).toBe('idle');
   });

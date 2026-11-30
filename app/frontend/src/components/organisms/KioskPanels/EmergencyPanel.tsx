@@ -17,7 +17,8 @@ const DONTS = ['차에서 내리지 마세요', '노즐을 직접 빼지 마세�
 
 function nozzleText(robotStep: number | null): string {
   if (robotStep === null) return '로봇 보고가 없어 노즐 위치를 알 수 없습니다.';
-  if (robotStep >= 4 && robotStep <= 6) return '노즐이 주유구에 연결된 상태입니다.';
+  // 5 노즐 넣기 ~ 7 노즐 반납 사이에는 노즐이 주유구에 들어가 있을 수 있다
+  if (robotStep >= 5 && robotStep <= 7) return '노즐이 주유구에 연결된 상태입니다.';
   return '노즐은 주유구에 연결되어 있지 않습니다.';
 }
 

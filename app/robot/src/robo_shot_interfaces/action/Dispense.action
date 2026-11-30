@@ -1,0 +1,19 @@
+# 단계 6  모의 주유: 결제 금액에 도달할 때까지 금액·리터를 올리며 보고한다.
+# 실제 계량값이 아니다. 리터 = 금액 / unit_price.
+# 먼저: 노즐이 주유구에 들어간 상태 / 끝나면: 그대로 (노즐은 7단계에서 뺀다)
+
+# ==== Goal ====
+string  fuel_type
+uint32  amount         # 결제 금액(원). 여기까지 올라가면 끝
+float32 unit_price     # 원/L (모의 단가)
+---
+# ==== Result ====
+bool    success
+string  error_code     # "" | STOPPED | CANCELED | BAD_REQUEST
+string  message
+uint32  dispensed_amount
+float32 dispensed_liters
+---
+# ==== Feedback ====
+uint32  dispensed_amount
+float32 dispensed_liters

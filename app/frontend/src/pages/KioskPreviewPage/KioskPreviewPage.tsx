@@ -34,14 +34,20 @@ const SAMPLES: Record<string, { step: number; mode?: 'normal' | 'hold' | 'stop';
     step: 2,
     body: <PaymentPanel lineNum={2} order={{ fuelType: '휘발유', amount: 150000 }} paymentUrl="http://localhost:5173/pay?car=12가3456" onChangeOrder={noop} showDevLink />,
   },
-  connecting: { step: 3, body: <FuelingPanel stage="connecting" isLine robotStep={null} robotStepCount={7} amount={50000} fuelType="휘발유" /> },
-  fueling: { step: 4, body: <FuelingPanel stage="fueling" isLine robotStep={5} robotStepCount={7} amount={150000} fuelType="휘발유" /> },
-  disconnecting: { step: 5, body: <FuelingPanel stage="disconnecting" isLine robotStep={6} robotStepCount={7} amount={50000} fuelType="휘발유" /> },
-  done: { step: 7, body: <DonePanel amount={50000} fuelType="휘발유" robotConfirmed /> },
+  connecting: { step: 3, body: <FuelingPanel stage="connecting" isLine robotStep={null} robotStepCount={11} amount={50000} fuelType="휘발유" /> },
+  fueling: {
+    step: 4,
+    body: <FuelingPanel stage="fueling" isLine robotStep={6} robotStepCount={11} amount={50000} fuelType="휘발유" dispensed={23877} liters={14.05} />,
+  },
+  disconnecting: {
+    step: 5,
+    body: <FuelingPanel stage="disconnecting" isLine robotStep={8} robotStepCount={11} amount={50000} fuelType="휘발유" dispensed={50000} liters={29.41} />,
+  },
+  done: { step: 7, body: <DonePanel amount={50000} fuelType="휘발유" robotConfirmed dispensed={50000} liters={29.41} /> },
   'done-unconfirmed': { step: 7, body: <DonePanel amount={50000} fuelType="휘발유" robotConfirmed={false} /> },
   waiting: { step: 1, mode: 'hold', body: <WaitingPanel myLine={2} busyLine={1} position={1} /> },
-  fault: { step: 4, mode: 'hold', body: <FaultPanel robotStep={4} message="노즐 삽입 위치를 찾지 못했습니다" /> },
-  emergency: { step: 4, mode: 'stop', body: <EmergencyPanel robotStep={5} amount={50000} stopConfirmed={false} onCallAdmin={noop} onRelease={noop} /> },
+  fault: { step: 3, mode: 'hold', body: <FaultPanel robotStep={5} message="[MOTION_FAILED] 노즐 넣기 실패" /> },
+  emergency: { step: 4, mode: 'stop', body: <EmergencyPanel robotStep={6} amount={50000} stopConfirmed={false} onCallAdmin={noop} onRelease={noop} /> },
 };
 
 export function KioskPreviewPage() {
