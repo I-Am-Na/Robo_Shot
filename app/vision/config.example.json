@@ -1,35 +1,76 @@
 {
-  "_comment": "복사해서 config.json으로 쓰세요. lines 좌표는 python -m robo_shot_vision.calibrate 로 찍어서 바꿉니다. vehicle_classes는 모델의 차량 클래스 이름과 같아야 합니다(\"*\" = 번호판이 아닌 모든 클래스).",
+  "_comment": "복사해서 config.json 으로 쓰세요 (cp config.example.json config.json). server_url·source·ocr_python 을 내 PC에 맞게 바꿉니다. cm_lines 의 outer(화면 4점)는 시작할 때 흰 테이프를 자동으로 찾아 덮어씁니다(auto_zones). width_cm·length_cm 는 테이프 바깥 실측 치수입니다.",
   "server_url": "http://localhost:8000",
-  "source": 0,
-
-  "model_path": "models/best.pt",
-  "plate_classes": ["plate", "license_plate", "license-plate"],
-  "vehicle_classes": ["ambulance", "police_car"],
+  "source": "/dev/video2",
+  "car_model_path": "models/car_yolo11s_occ.pt",
+  "plate_model_path": "models/plate_yolo11s_crop320.pt",
+  "ocr_model_dir": "models/plate_ocr_ppocrv5_ft",
+  "ocr_python": ".venv-ocr/bin/python",
   "device": null,
-  "ocr_gpu": false,
-
-  "yolo_conf": 0.25,
-  "min_det_conf": 0.5,
-  "min_ocr_conf": 0.4,
-  "stable_frames": 5,
+  "min_det_conf": 0.25,
+  "min_ocr_conf": 0.5,
   "window": 2.0,
-  "resend_interval": 30.0,
+  "min_span": 1.8,
+  "min_ratio": 0.75,
+  "stable_frames": 10,
+  "still_px": 5,
+  "resend_interval": 0,
   "forget_after": 15.0,
-  "track_iou": 0.3,
-  "track_ttl": 5.0,
-  "track_min_votes": 3,
-
-  "lines": [
+  "auto_zones": true,
+  "zone_recheck_sec": 10.0,
+  "zone_max_shift_px": 40.0,
+  "cm_lines": [
     {
       "line_num": 1,
-      "stop":     [[100, 400], [560, 400], [560, 700], [100, 700]],
-      "approach": [[100, 200], [560, 200], [560, 400], [100, 400]]
+      "name": "A (카메라에서 먼 쪽)",
+      "outer": [
+        [
+          561,
+          174
+        ],
+        [
+          764,
+          172
+        ],
+        [
+          774,
+          304
+        ],
+        [
+          539,
+          298
+        ]
+      ],
+      "width_cm": 15.6,
+      "length_cm": 23.2,
+      "car_length_cm": 14.0,
+      "margin_cm": 0.3
     },
     {
       "line_num": 2,
-      "stop":     [[720, 400], [1180, 400], [1180, 700], [720, 700]],
-      "approach": [[720, 200], [1180, 200], [1180, 400], [720, 400]]
+      "name": "B (카메라 가까운 쪽)",
+      "outer": [
+        [
+          524,
+          389
+        ],
+        [
+          806,
+          392
+        ],
+        [
+          835,
+          655
+        ],
+        [
+          484,
+          652
+        ]
+      ],
+      "width_cm": 16.5,
+      "length_cm": 23.5,
+      "car_length_cm": 14.0,
+      "margin_cm": 0.3
     }
   ]
 }

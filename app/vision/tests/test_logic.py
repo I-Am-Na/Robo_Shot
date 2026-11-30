@@ -2,36 +2,28 @@ import json
 
 import pytest
 
+from robo_shot_vision.cm_zones import CmLine, CmZones
 from robo_shot_vision.config import load_config
-from robo_shot_vision.geometry import LineZone, LineZones, point_in_polygon
 from robo_shot_vision.interfaces import PlateDetection
 from robo_shot_vision.pipeline import Pipeline
 from robo_shot_vision.plate import normalize_plate
 from robo_shot_vision.stabilizer import Observation, Report, Stabilizer
 
-SQUARE = [(0, 0), (10, 0), (10, 10), (0, 10)]
-ZONES = LineZones([
-    LineZone(1, stop=[(0, 50), (50, 50), (50, 100), (0, 100)], approach=[(0, 0), (50, 0), (50, 50), (0, 50)]),
-    LineZone(2, stop=[(60, 50), (110, 50), (110, 100), (60, 100)]),
-])
+
+class FakeZones:
+    """시험용 구역: 박스 아래 가운데가 1번(x<50) / 2번(60≤x<110) 라인의 정지 구역(y 50~100)이면 정상,
+    1번 위쪽(y 0~50)이면 진입 중. 실제 판정은 cm_zones 테스트에서 따로 확인한다."""
+
+    def locate(self, bbox):
+        x, y = (bbox[0] + bbox[2]) / 2, bbox[3]
+        if 50 <= y <= 100:
+            return (1, True) if 0 <= x < 50 else (2, True) if 60 <= x < 110 else (None, False)
+        if 0 <= y < 50 and 0 <= x < 50:
+            return 1, False
+        return None, False
 
 
-# --- geometry ---
-
-def test_point_in_polygon():
-    assert point_in_polygon((5, 5), SQUARE)
-    assert not point_in_polygon((15, 5), SQUARE)
-
-
-@pytest.mark.parametrize("bbox, expected", [
-    ((10, 60, 40, 90), (1, True)),     # 아래 가운데 (25, 90) → 1번 정지 구역
-    ((10, 10, 40, 40), (1, False)),    # (25, 40) → 1번 진입 구역
-    ((70, 60, 100, 95), (2, True)),    # 2번 정지 구역
-    ((70, 10, 100, 40), (None, False)),  # 2번은 진입 구역 없음
-    ((200, 200, 220, 220), (None, False)),
-])
-def test_line_zones_locate(bbox, expected):
-    assert ZONES.locate(bbox) == expected
+ZONES = FakeZones()
 
 
 # --- plate ---
@@ -209,25 +201,30 @@ def test_pipeline_dry_run_and_server_failure_keep_running():
     assert any(s for r in dry for s in r.sent)
     failing = run(make([det()], sender=FakeSender(fail=True)), 5)
     errors = [e for r in failing for (_, _, e) in r.sent if e]
-    assert errors == ["server down"]
+    assert errors and set(errors) == {"server down"}   # 실패해도 계속 돌고, 실패하면 다음 확정 때 다시 시도
 
 
 # --- config ---
 
 def test_load_example_config():
     cfg = load_config("config.example.json")
-    assert cfg.source == 0
-    assert [z.line_num for z in cfg.lines] == [1, 2]
-    assert cfg.zones().locate((200, 500, 300, 650)) == (1, True)
+    assert cfg.car_model_path.endswith("car_yolo11s_occ.pt") and cfg.ocr_model_dir.endswith("plate_ocr_ppocrv5_ft")
+    assert [z.line_num for z in cfg.cm_lines] == [1, 2]
+    assert cfg.resend_interval == 0 and cfg.window == 2.0 and cfg.min_ratio == 0.75
+    assert isinstance(cfg.zones(), CmZones)
 
 
 def test_config_rejects_bad_line(tmp_path):
     p = tmp_path / "c.json"
-    p.write_text(json.dumps({"lines": [{"line_num": 3, "stop": [[0, 0], [1, 0], [1, 1]]}]}), encoding="utf-8")
+    line = {"outer": [[0, 0], [1, 0], [1, 1], [0, 1]], "width_cm": 16, "length_cm": 24}
+    p.write_text(json.dumps({"cm_lines": [dict(line, line_num=3)]}), encoding="utf-8")
     with pytest.raises(ValueError, match="line_num"):
         load_config(p)
-    p.write_text(json.dumps({"typo_key": 1}), encoding="utf-8")
+    p.write_text(json.dumps({"cm_lines": [dict(line, line_num=1)], "typo_key": 1}), encoding="utf-8")
     with pytest.raises(ValueError, match="알 수 없는 설정"):
+        load_config(p)
+    p.write_text(json.dumps({}), encoding="utf-8")
+    with pytest.raises(ValueError, match="cm_lines"):
         load_config(p)
 
 
@@ -326,3 +323,157 @@ def test_plate_only_model_still_works():
     sender = FakeSender()
     run(make([det()], sender=sender), 10)  # list만 돌려주는 검출기
     assert sender.calls == [Report("12가3456", 1, True, "new")]
+
+
+# --- cm 판정 · 멈춤 확인 (FUEL:ON 구성) ---
+
+
+CM = CmZones([CmLine(1, outer=[(0, 0), (160, 0), (160, 240), (0, 240)], width_cm=16, length_cm=24)])  # 1px = 0.1cm
+
+
+@pytest.mark.parametrize("bbox, expected", [
+    ((30, 60, 130, 200), (1, True)),     # 앞 4cm·뒤 6cm·좌우 3cm 여유 → 정상
+    ((30, 100, 130, 250), (1, False)),   # 앞 범퍼가 바깥 선을 1cm 넘음 → 과진입
+    ((30, 20, 130, 130), (1, False)),    # 앞 범퍼 13cm → 뒤 범퍼 -1cm, 선 밖 (미진입)
+    ((500, 500, 600, 600), (None, False)),
+])
+def test_cm_zones_locate(bbox, expected):
+    assert CM.locate(bbox) == expected
+
+
+def test_min_ratio_tolerates_flicker():
+    stab = Stabilizer(stable_frames=4, window=2.0, min_ratio=0.75)
+    out = []
+    for i, ok in enumerate([True, True, False, True, True]):
+        out += stab.update([obs(t=i * 0.1, is_line=ok)], i * 0.1)
+    assert [(r.is_line, r.reason) for r in out] == [(True, "new")]
+
+
+def test_still_px_blocks_moving_car():
+    stab = Stabilizer(stable_frames=4, window=2.0, still_px=5)
+    moving = [Observation("12가3456", 1, True, i * 0.1, bbox=(10 * i, 0, 10 * i + 50, 50)) for i in range(6)]
+    assert [r for ob in moving for r in stab.update([ob], ob.t)] == []
+    still = [Observation("12가3456", 1, True, 1 + i * 0.1, bbox=(60, 0, 110, 50)) for i in range(6)]
+    assert [r.reason for ob in still for r in stab.update([ob], ob.t)] == ["new"]
+
+
+def test_zone_finder_finds_two_tape_frames():
+    import numpy as np
+    cv2 = pytest.importorskip("cv2")
+    from robo_shot_vision.zone_finder import find_zones
+    img = np.full((720, 1280, 3), (90, 150, 200), np.uint8)            # 나무색 바탕 (BGR)
+    for (x1, y1, x2, y2) in ((500, 200, 760, 340), (480, 420, 820, 690)):
+        cv2.rectangle(img, (x1, y1), (x2, y2), (255, 255, 255), 22)     # 흰 테이프 테두리
+    q = find_zones(img, expect=2)
+    assert q is not None and len(q) == 2
+    assert q[0][0][1] < q[1][0][1]                                       # 위쪽(먼 구역)이 1번
+    assert abs(q[0][0][0] - 489) < 8 and abs(q[0][0][1] - 189) < 8      # 바깥 모서리 ≈ 테두리 바깥
+
+
+def test_time_based_confirm_needs_two_seconds_regardless_of_fps():
+    for fps in (10, 30):
+        stab = Stabilizer(stable_frames=5, window=2.0, min_ratio=0.75, min_span=1.8)
+        out = []
+        for i in range(int(fps * 3)):
+            t = i / fps
+            out += [(t, r) for r in stab.update([obs(t=t)], t)]
+        assert out and 1.75 <= out[0][0] <= 1.9      # 약 1.8~2초 뒤에 처음 확정 (fps 와 상관없이)
+
+
+def test_no_periodic_resend_when_interval_zero():
+    stab = Stabilizer(stable_frames=3, window=1.0, resend_interval=0, forget_after=100)
+    assert [r.reason for r in feed(stab, 100, dt=0.1)] == ["new"]          # 10초 동안 같은 상태 → 한 번만
+
+
+def test_failed_send_is_retried():
+    stab = Stabilizer(stable_frames=3, window=1.0, resend_interval=0, forget_after=100)
+    first = feed(stab, 5)
+    assert [r.reason for r in first] == ["new"]
+    stab.mark_failed("12가3456")                                            # 서버 꺼져서 실패
+    assert [r.reason for r in feed(stab, 3, t0=0.5)] == ["new"]             # 다음 확정 때 다시 보냄
+
+
+def test_car_without_plate_is_shown_but_not_sent():
+    from robo_shot_vision.interfaces import FrameDetections
+
+    class OnlyCar:
+        def detect(self, frame):
+            return FrameDetections(plates=[], vehicles=[(70, 60, 100, 95)])   # 차만 있고 번호판 없음
+
+    sender = FakeSender()
+    p = Pipeline(OnlyCar(), FakeReader("12가3456"), ZONES, Stabilizer(stable_frames=3), sender)
+    res = run(p, 10)
+    assert res[-1].no_plate and res[-1].no_plate[0][1:] == (2, True)   # 화면에는 2번 라인 IN 으로 보임
+    assert sender.calls == []                                          # 번호가 없으니 서버로는 안 보냄
+
+
+# --- 코드 리뷰(PR #14) 반영 ---
+
+def test_failed_send_waits_for_new_confirmation_window():
+    """서버가 꺼져 있어도 매 프레임 재전송하지 않고, 확정 규칙을 다시 만족해야 재전송."""
+    stab = Stabilizer(stable_frames=3, window=1.0, resend_interval=0, forget_after=100, min_span=0.5)
+    out = []
+    for i in range(30):
+        t = i * 0.1
+        rs = stab.update([obs(t=t)], t)
+        for r in rs:
+            out.append((t, r.reason))
+            stab.mark_failed(r.car_num)                 # 보낼 때마다 실패
+    gaps = [b[0] - a[0] for a, b in zip(out, out[1:])]
+    assert len(out) >= 2 and min(gaps) >= 0.5 - 1e-9   # 재시도 간격 ≥ min_span (매 프레임 아님)
+
+
+def test_leave_is_still_reported_when_change_failed():
+    """첫 보고는 성공, 상태 변경 보고가 실패한 뒤 차가 사라져도 left 를 보낸다."""
+    stab = Stabilizer(stable_frames=3, window=1.0, resend_interval=0, forget_after=2.0)
+    assert [r.reason for r in feed(stab, 5, is_line=True)] == ["new"]            # 성공
+    changed = feed(stab, 5, t0=0.5, is_line=False)
+    assert [r.reason for r in changed] == ["changed"]
+    stab.mark_failed("12가3456")                                                 # 변경 보고 실패
+    left = stab.update([], 10.0)
+    assert [r.reason for r in left] == ["left"]
+
+
+def test_failed_first_report_does_not_send_leave():
+    stab = Stabilizer(stable_frames=3, window=1.0, resend_interval=0, forget_after=2.0)
+    assert [r.reason for r in feed(stab, 5)] == ["new"]
+    stab.mark_failed("12가3456")                       # 서버가 이 차를 모름
+    assert stab.update([], 10.0) == []                 # 이탈 보고 없음
+
+
+def test_moving_car_is_not_confirmed_even_when_approach():
+    stab = Stabilizer(stable_frames=4, window=2.0, still_px=5)
+    moving = [Observation("12가3456", 1, False, i * 0.1, bbox=(10 * i, 0, 10 * i + 50, 50)) for i in range(8)]
+    assert [r for ob in moving for r in stab.update([ob], ob.t)] == []
+
+
+def test_cm_zone_prefers_line_with_normal_stop():
+    z = CmZones([CmLine(1, outer=[(0, 0), (160, 0), (160, 320), (0, 320)], width_cm=16, length_cm=32),
+                 CmLine(2, outer=[(20, 320), (180, 320), (180, 640), (20, 640)], width_cm=16, length_cm=32)])
+    assert z.locate((30, 330, 130, 470)) == (2, True)
+
+
+def test_cm_zone_car_fully_past_is_outside():
+    assert CM.locate((30, 500, 130, 640)) == (None, False)
+
+
+def test_neighbor_plate_is_not_assigned_and_duplicates_removed():
+    from robo_shot_vision.two_stage_detector import _center_in, dedupe_plates
+    car_a, car_b = (0, 0, 100, 100), (110, 0, 210, 100)
+    plate_b = (140, 80, 180, 95)
+    assert not _center_in(plate_b, car_a) and _center_in(plate_b, car_b)
+    # 같은 번호판이 두 차에 붙은 경우 → 번호판이 더 안쪽에 있는 차(B) 하나만
+    dets = [PlateDetection(plate_bbox=plate_b, confidence=0.9, crop="c", vehicle_bbox=(0, 0, 150, 100)),
+            PlateDetection(plate_bbox=plate_b, confidence=0.8, crop="c", vehicle_bbox=car_b)]
+    kept = dedupe_plates(dets)
+    assert len(kept) == 1 and kept[0].vehicle_bbox == car_b
+
+
+def test_zone_finder_45_degree_does_not_crash():
+    import numpy as np
+    cv2 = pytest.importorskip("cv2")
+    from robo_shot_vision.zone_finder import find_zones
+    img = np.full((720, 1280, 3), (90, 150, 200), np.uint8)
+    diamond = np.array([[640, 100], [900, 360], [640, 620], [380, 360]], np.int32)
+    cv2.polylines(img, [diamond], True, (255, 255, 255), 22)
+    find_zones(img, expect=2)     # 예외 없이 None 또는 목록

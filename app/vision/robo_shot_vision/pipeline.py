@@ -7,7 +7,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from robo_shot_vision.geometry import LineZones
+from robo_shot_vision.cm_zones import CmZones
 from robo_shot_vision.interfaces import FrameDetections, PlateDetection, PlateDetector, PlateReader
 from robo_shot_vision.plate import normalize_plate
 from robo_shot_vision.stabilizer import Observation, Report, Stabilizer
@@ -38,6 +38,8 @@ class FrameResult:
     readings: list[Reading] = field(default_factory=list)
     # 번호판은 못 읽었지만 차량 추적으로 이어서 보고한 차량: (차량 박스, 번호, 라인, is_line)
     tracked: list[tuple[tuple, str, int, bool]] = field(default_factory=list)
+    # 차는 보이는데 번호를 모르는 차 (화면 표시용, 서버로는 안 보냄): (차량 박스, 라인 | None, is_line)
+    no_plate: list[tuple[tuple, int | None, bool]] = field(default_factory=list)
     reports: list[Report] = field(default_factory=list)
     sent: list[tuple[Report, dict | None, str | None]] = field(default_factory=list)  # (report, 응답, 에러)
 
@@ -47,7 +49,7 @@ class Pipeline:
         self,
         detector: PlateDetector,
         reader: PlateReader,
-        zones: LineZones,
+        zones: CmZones,
         stabilizer: Stabilizer,
         sender: VisitSender | None,
         min_det_conf: float = 0.5,
@@ -95,7 +97,7 @@ class Pipeline:
             if r.line_num is None:
                 r.skipped = "outside_zone"
                 continue
-            observations.append(Observation(r.plate, r.line_num, r.is_line, now))
+            observations.append(Observation(r.plate, r.line_num, r.is_line, now, bbox=det.vehicle_bbox or det.plate_bbox))
             track = self._track_of(det, vehicles, tracks)
             if track is not None:
                 track.votes[r.plate] += 1
@@ -107,11 +109,13 @@ class Pipeline:
                 continue
             plate = track.plate(self.tracker.min_votes)
             if plate is None:
+                line_num, is_line = self.zones.locate(track.bbox)
+                result.no_plate.append((track.bbox, line_num, is_line))   # 화면에만 표시
                 continue
             line_num, is_line = self.zones.locate(track.bbox)
             if line_num is None:
                 continue
-            observations.append(Observation(plate, line_num, is_line, now))
+            observations.append(Observation(plate, line_num, is_line, now, bbox=track.bbox))
             result.tracked.append((track.bbox, plate, line_num, is_line))
 
         result.reports = self.stabilizer.update(observations, now)
@@ -123,6 +127,8 @@ class Pipeline:
                 result.sent.append((report, self.sender.send(report), None))
             except Exception as e:  # 서버 오류가 나도 영상 처리는 계속한다
                 logger.warning("서버 전송 실패: %s", e)
+                if report.reason != "left" and hasattr(self.stabilizer, "mark_failed"):
+                    self.stabilizer.mark_failed(report.car_num)   # 다음 확정 때 다시 보냄
                 result.sent.append((report, None, str(e)))
         return result
 
