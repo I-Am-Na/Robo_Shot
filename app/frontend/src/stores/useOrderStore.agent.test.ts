@@ -1,4 +1,4 @@
-import { useOrderStore } from './useOrderStore';
+import { REASK_DELAY_MS, useOrderStore } from './useOrderStore';
 
 const reply = (over: Record<string, unknown>) => ({
   success: true, message: 'ok', reply_text: '', audio_b64: null, phase: 'collecting', intent: null,
@@ -24,7 +24,11 @@ vi.mock('@/services/recorder', () => ({
 }));
 vi.mock('@/services/carService', () => ({ orderFuelType: vi.fn() }));
 const browser = vi.hoisted(() => ({ listenOnce: vi.fn(), speakWithBrowser: vi.fn(async () => undefined) }));
-vi.mock('@/services/speechRecognition', () => ({ listenOnce: browser.listenOnce, stopListening: vi.fn() }));
+vi.mock('@/services/speechRecognition', () => ({
+  listenOnce: browser.listenOnce,
+  stopListening: vi.fn(),
+  ListenCanceledError: class extends Error {},
+}));
 vi.mock('@/services/speech', () => ({ setServerVoice: vi.fn(), speakWithBrowser: browser.speakWithBrowser }));
 
 beforeEach(async () => {
@@ -85,7 +89,7 @@ it('browser listening + agent + browser reading (current test setup)', async () 
   expect(voice.playAudio).not.toHaveBeenCalled();
 });
 
-it('no answer: waits 3s, then the agent asks again', async () => {
+it('no answer: waits REASK_DELAY_MS, then the agent asks again', async () => {
   vi.useFakeTimers();
   voice.getVoiceStatus.mockResolvedValueOnce({ enabled: true, stt: 'browser', tts: 'browser' });
   await useOrderStore.getState().initVoice();
@@ -99,8 +103,8 @@ it('no answer: waits 3s, then the agent asks again', async () => {
     .mockResolvedValueOnce(reply({ reply_text: '결제해 주세요.', phase: 'confirmed', should_show_qr: true, fuel_type: '휘발유', amount: 50000 }));
 
   const p = useOrderStore.getState().converse();
-  await vi.advanceTimersByTimeAsync(2900);
-  expect(voice.sendVoiceText).not.toHaveBeenCalled(); // 아직 3초 안 됨
+  await vi.advanceTimersByTimeAsync(REASK_DELAY_MS - 100);
+  expect(voice.sendVoiceText).not.toHaveBeenCalled(); // 아직 다시 묻기 전
   await vi.advanceTimersByTimeAsync(200);
   expect(voice.sendVoiceText).toHaveBeenNthCalledWith(1, '12가3456', ''); // 빈 말 → 에이전트가 다시 물음
   expect(await p).toBe('qr');

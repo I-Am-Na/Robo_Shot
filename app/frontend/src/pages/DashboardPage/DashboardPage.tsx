@@ -71,7 +71,7 @@ export function DashboardPage() {
     }
     let phase = await listen();
     for (let i = 0; phase === 'retry' && i < AUTO_RETRY && voiceOnRef.current; i++) {
-      await wait(REASK_DELAY_MS); // 대답이 없을 때 바로 다시 묻지 않고 3초 쉰다
+      await wait(REASK_DELAY_MS); // 대답이 없을 때 바로 다시 묻지 않고 REASK_DELAY_MS(2초) 쉰다
       if (!voiceOnRef.current) break;
       await say(ORDER_RETRY_MESSAGE);
       phase = await listen();

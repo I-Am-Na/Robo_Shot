@@ -3,7 +3,7 @@ import { orderFuelType } from '@/services/carService';
 import { buildPaymentUrl } from '@/services/paymentService';
 import { cancelRecording, NoSpeechError, recordUtterance } from '@/services/recorder';
 import { setServerVoice, speakWithBrowser } from '@/services/speech';
-import { listenOnce, stopListening } from '@/services/speechRecognition';
+import { ListenCanceledError, listenOnce, stopListening } from '@/services/speechRecognition';
 import {
   getVoiceStatus,
   playAudio,
@@ -151,7 +151,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         } catch (e) {
           if (!alive()) return get().phase;
           if (!(e instanceof NoSpeechError || (browserStt && e instanceof Error && e.message.includes('들리지')))) throw e;
-          // 대답이 없음: 3초 기다렸다가 에이전트가 다시 묻는다 (빈 말 → "다시 말씀해주세요")
+          // 대답이 없음: REASK_DELAY_MS(2초) 기다렸다가 에이전트가 다시 묻는다 (빈 말 → "다시 말씀해주세요")
           if (++silent > MAX_NO_SPEECH) {
             set({ phase: 'retry', error: '말소리가 들리지 않았습니다. 다시 말하기를 누르거나 화면에서 골라 주세요.' });
             return 'retry';
@@ -195,12 +195,18 @@ export const useOrderStore = create<OrderState>((set, get) => ({
   },
 
   listen: async () => {
-    if (!get().carNum) return get().phase;
+    const carNum = get().carNum;
+    if (!carNum) return get().phase;
+    // 듣는 동안 차량 변경·주문 다시 받기·화면 주문이 일어나면 이 결과는 버린다
+    const id = conversation;
+    const alive = () => id === conversation && get().carNum === carNum;
     set({ phase: 'listening', error: null });
     try {
       const text = await listenOnce();
+      if (!alive()) return get().phase;
       return await get().submit(text);
     } catch (e) {
+      if (!alive() || e instanceof ListenCanceledError) return get().phase;
       set({ phase: 'retry', error: e instanceof Error ? e.message : String(e) });
       return 'retry';
     }
