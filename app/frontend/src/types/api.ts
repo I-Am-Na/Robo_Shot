@@ -77,6 +77,10 @@ export interface RobotAction {
   step_index: number | null;
   step_count: number | null;
   message: string | null;
+  /** 모의 주유 금액(원). 로봇이 6단계에서 올리며 보고 */
+  dispensed_amount?: number | null;
+  /** 모의 주유량(L) = 금액 / 모의 단가 (실제 계량값 아님) */
+  dispensed_liters?: number | null;
   created_at: string;
   started_at: string | null;
   finished_at: string | null;

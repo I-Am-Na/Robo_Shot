@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, SmallInteger, String
+from sqlalchemy import Boolean, DateTime, Enum, Float, ForeignKey, Integer, SmallInteger, String
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from src.domain.car.value_objects import FuelType
@@ -66,6 +66,8 @@ class RobotActionModel(Base):
     step_index: Mapped[int | None] = mapped_column(SmallInteger, nullable=True, comment="단계 번호(1부터)")
     step_count: Mapped[int | None] = mapped_column(SmallInteger, nullable=True, comment="전체 단계 수")
     message: Mapped[str | None] = mapped_column(String(255), nullable=True, comment="결과 메시지·실패 이유")
+    dispensed_amount: Mapped[int | None] = mapped_column(Integer, nullable=True, comment="모의 주유 금액(원)")
+    dispensed_liters: Mapped[float | None] = mapped_column(Float, nullable=True, comment="모의 주유량(L)")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, comment="goal 전송 일시")
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="로봇 수락(주유 시작) 일시")
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="종료 일시")

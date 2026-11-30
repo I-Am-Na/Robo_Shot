@@ -49,13 +49,13 @@ export function RobotScene({ pose, carPresent, door, flowing, tone = 'normal', l
   const showCar = carPresent && arrived;
   const [s, e, w] = POSES[pose];
   const joint = JOINT[tone];
-  const link = tone === 'unknown' ? '#9aa29e' : 'var(--k-ink2)';
+  const link = tone === 'unknown' ? 'var(--k-rule2)' : 'var(--k-green-dark)';
 
   return (
     <svg viewBox="40 170 940 340" role="img" aria-label={label} className={styles.scene}>
-      <line x1="40" y1="480" x2="980" y2="480" stroke="var(--k-rule2)" strokeWidth="2" />
-      <line x1="340" y1="470" x2="340" y2="490" stroke="var(--k-ink)" strokeWidth="3" />
-      <text x="340" y="502" fontSize="18" fill="var(--k-muted)" textAnchor="middle" dominantBaseline="hanging">정지선</text>
+      <line x1="40" y1="480" x2="980" y2="480" stroke="var(--k-rule2)" strokeWidth="3" />
+      <line x1="340" y1="462" x2="340" y2="480" stroke="var(--k-yellow)" strokeWidth="4" strokeLinecap="round" />
+      <text x="330" y="474" fontSize="18" fill="var(--k-muted)" textAnchor="end">정지선</text>
 
       <g className={styles.car} style={{ transform: showCar ? 'none' : 'translateX(640px)', opacity: showCar ? 1 : 0 }}>
         <path d="M360 440 L360 385 Q362 355 395 350 L470 345 Q520 285 590 280 L740 280 Q790 285 840 340 L910 352 Q940 360 940 392 L940 440 Z" fill="var(--k-sheet)" stroke="var(--k-ink)" strokeWidth="3" strokeLinejoin="round" />
@@ -66,9 +66,9 @@ export function RobotScene({ pose, carPresent, door, flowing, tone = 'normal', l
           <path d="M396 372l5 5 9-9" fill="none" stroke="var(--k-ink)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
         )}
         <circle cx="455" cy="440" r="40" fill="var(--k-sheet)" stroke="var(--k-ink)" strokeWidth="3" />
-        <circle cx="455" cy="440" r="15" fill="none" stroke="#9aa29e" strokeWidth="3" />
+        <circle cx="455" cy="440" r="15" fill="none" stroke="var(--k-rule2)" strokeWidth="3" />
         <circle cx="840" cy="440" r="40" fill="var(--k-sheet)" stroke="var(--k-ink)" strokeWidth="3" />
-        <circle cx="840" cy="440" r="15" fill="none" stroke="#9aa29e" strokeWidth="3" />
+        <circle cx="840" cy="440" r="15" fill="none" stroke="var(--k-rule2)" strokeWidth="3" />
       </g>
 
       <rect x="100" y="404" width="104" height="76" rx="6" fill="var(--k-soft)" stroke="var(--k-ink)" strokeWidth="2.5" />

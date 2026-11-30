@@ -1,16 +1,40 @@
-# 주유 1건. 중간 연결 노드(server_bridge)가 보내고, 주유 로봇(fueling_action_server)이 수행한다.
+# 주유 1건. 서버 쪽 중간 연결 노드(server_bridge)가 보내고,
+# 로봇 쪽 주유 순서 노드(fueling_action_server)가 아래 11단계 동작 액션을 차례로 실행한다.
+
+uint8 STEP_COVER_OPEN  = 1    # 주유구 커버 열기    CoverOpen
+uint8 STEP_CAP_OPEN    = 2    # 캡 열기             CapOpen
+uint8 STEP_CAP_STORE   = 3    # 캡 보관             CapStore
+uint8 STEP_PUMP_PICK   = 4    # 노즐 집기           PumpPick
+uint8 STEP_PUMP_FUEL   = 5    # 노즐 넣기           PumpFuel
+uint8 STEP_DISPENSE    = 6    # 주유(모의)          Dispense
+uint8 STEP_PUMP_PLACE  = 7    # 노즐 빼서 반납      PumpPlace
+uint8 STEP_CAP_PICK    = 8    # 캡 집기             CapPick
+uint8 STEP_CAP_CLOSE   = 9    # 캡 닫기             CapClose
+uint8 STEP_COVER_CLOSE = 10   # 커버 닫기           CoverClose
+uint8 STEP_HOME        = 11   # 대기 자세 복귀      GoHome
+uint8 STEP_COUNT       = 11
 
 # ---- Goal ----
-string car_num      # 차량번호 (예: 11가1111)
-uint8 line_num      # 주유 라인 (1 또는 2)
-string fuel_type    # 휘발유 | 경유
-uint32 amount       # 결제 금액(원)
+string  car_num      # 차량번호 (예: 11가1111)
+uint8   line_num     # 주유 라인 (1 또는 2)
+string  fuel_type    # 휘발유 | 경유
+uint32  amount       # 결제 금액(원)
+float32 unit_price   # 모의 단가(원/L). 0이면 로봇 쪽 기본값
 ---
 # ---- Result ----
-bool success
-string message
+bool    success
+string  message
+uint8   failed_step       # 실패한 단계 (성공이면 0)
+string  error_code        # "" | NOT_AUTONOMOUS | NOT_CALIBRATED | WRONG_ORDER | MOTION_FAILED | STOPPED | CANCELED | MOTION_SERVER_UNAVAILABLE
+bool    nozzle_returned   # 7단계 완료      ┐ 셋 다 true일 때만 "출발하셔도 됩니다"
+bool    port_closed       # 9·10단계 완료   │ (동작 명령 완료 기준, 센서 확인 아님)
+bool    arm_home          # 11단계 완료     ┘
+uint32  dispensed_amount
+float32 dispensed_liters
 ---
 # ---- Feedback ----
-string step         # 지금 하는 단계 (예: 노즐 삽입)
-uint8 step_index    # 1부터
-uint8 step_count    # 전체 단계 수
+string  step              # 지금 하는 단계 이름 (예: 노즐 넣기)
+uint8   step_index        # 1부터
+uint8   step_count        # 전체 단계 수 (11)
+uint32  dispensed_amount  # 6단계에서 0 → amount
+float32 dispensed_liters

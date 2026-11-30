@@ -103,3 +103,17 @@ async def test_list_recent_and_filter_by_car():
     assert [a.id for a in actions] == [3, 2, 1]
     mine = await ListRobotActionsUseCase(uow).execute(limit=10, car_num="11가1111")
     assert [a.id for a in mine] == [3, 1]
+
+
+@pytest.mark.asyncio
+async def test_mock_dispense_amount_and_liters_rise_and_stay_after_finish():
+    uow, clock, create, update = setup()
+    a = await create.execute(goal())
+    await update.execute(a.id, upd("running"))
+    a = await update.execute(a.id, upd("running", step="주유", step_index=6, step_count=11,
+                                        dispensed_amount=17000, dispensed_liters=10.0))
+    assert (a.dispensed_amount, a.dispensed_liters) == (17000, 10.0)
+    a = await update.execute(a.id, upd("running", step="노즐 반납", step_index=7))  # 금액 없이 단계만
+    assert a.dispensed_amount == 17000  # 그대로 유지
+    a = await update.execute(a.id, upd("succeeded", step_index=11, dispensed_amount=50000, dispensed_liters=29.41))
+    assert (a.status, a.step_index, a.dispensed_amount, a.dispensed_liters) == ("succeeded", 11, 50000, 29.41)

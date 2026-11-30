@@ -241,8 +241,9 @@ class PayUseCase:
 class GetRobotTaskUseCase:
     """로봇 polling: 결제가 끝나 주유를 시작해야 하는 차량이 있는지 알려준다."""
 
-    def __init__(self, uow: UnitOfWork):
+    def __init__(self, uow: UnitOfWork, unit_prices: dict[FuelType, float] | None = None):
         self._uow = uow
+        self._unit_prices = unit_prices or {}
 
     async def execute(self) -> RobotTask:
         paid = await self._uow.cars.list_by_status(STATUS_PAID)
@@ -256,4 +257,5 @@ class GetRobotTaskUseCase:
             line_num=car.line_num,
             fuel_type=car.fuel_type,
             amount=payment.amount if payment else None,
+            unit_price=self._unit_prices.get(car.fuel_type) if car.fuel_type else None,
         )

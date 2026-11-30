@@ -16,6 +16,8 @@ class UpdateRobotActionInput(BaseModel):
     step_index: int | None = None
     step_count: int | None = None
     message: str | None = None
+    dispensed_amount: int | None = None
+    dispensed_liters: float | None = None
 
 
 class RobotActionDetail(BaseModel):
@@ -29,6 +31,8 @@ class RobotActionDetail(BaseModel):
     step_index: int | None
     step_count: int | None
     message: str | None
+    dispensed_amount: int | None = None
+    dispensed_liters: float | None = None
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None

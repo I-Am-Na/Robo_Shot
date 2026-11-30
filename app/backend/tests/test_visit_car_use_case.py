@@ -533,3 +533,15 @@ async def test_leave_unknown_car():
     s = Station()
     with pytest.raises(CarNotFoundError):
         await s.leave("99하9999")
+
+
+@pytest.mark.asyncio
+async def test_robot_task_includes_mock_unit_price_for_fuel_type():
+    from src.application.car.use_cases import GetRobotTaskUseCase
+
+    s = Station()
+    await s.visit("11가1111")
+    await _pay_uc(s).execute("11가1111", FuelType.DIESEL, 40000)
+    task = await GetRobotTaskUseCase(s.uow, unit_prices={FuelType.DIESEL: 1600.0}).execute()
+    assert (task.start, task.amount, task.unit_price) == (True, 40000, 1600.0)
+    assert (await _robot_uc(s).execute()).unit_price is None  # 단가 설정이 없으면 비움 (로봇 기본값 사용)

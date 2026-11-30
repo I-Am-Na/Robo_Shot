@@ -39,6 +39,8 @@ class RobotAction:
     step_index: int | None = None
     step_count: int | None = None
     message: str | None = None
+    dispensed_amount: int | None = None  # 모의 주유 금액(원). 로봇이 6단계에서 올리며 보고
+    dispensed_liters: float | None = None  # 모의 주유량(L) = 금액 / 모의 단가 (실제 계량값 아님)
     started_at: datetime | None = None
     finished_at: datetime | None = None
     id: int | None = None
@@ -55,6 +57,8 @@ class RobotAction:
         step_index: int | None = None,
         step_count: int | None = None,
         message: str | None = None,
+        dispensed_amount: int | None = None,
+        dispensed_liters: float | None = None,
     ) -> None:
         if status not in _ALLOWED.get(self.status, ()):
             raise InvalidRobotActionTransition(self.id, self.status, status)
@@ -71,4 +75,8 @@ class RobotAction:
             self.step_count = step_count
         if message is not None:
             self.message = message
+        if dispensed_amount is not None:
+            self.dispensed_amount = dispensed_amount
+        if dispensed_liters is not None:
+            self.dispensed_liters = dispensed_liters
         self.status = status

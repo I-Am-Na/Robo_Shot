@@ -16,7 +16,7 @@
   border-radius: 26px;
   font-size: 22px;
   font-weight: 500;
-  color: var(--k-muted);
+  color: var(--k-head-muted);
   white-space: nowrap;
   transition: background-color 500ms var(--k-ease), color 500ms var(--k-ease);
 }
@@ -31,18 +31,19 @@
 }
 
 .done {
-  color: var(--k-ink2) !important;
+  color: var(--k-head-done) !important;
+  font-weight: 600 !important;
 }
 
 .active {
-  background: var(--k-green);
-  color: var(--k-green-ink) !important;
+  background: var(--k-yellow);
+  color: var(--k-yellow-ink) !important;
   font-weight: 700 !important;
 }
 
 .hold {
-  background: var(--k-warn-soft);
-  color: var(--k-warn) !important;
+  background: #f59e0b;
+  color: var(--k-ink) !important;
   font-weight: 700 !important;
 }
 

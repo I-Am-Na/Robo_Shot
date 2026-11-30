@@ -47,7 +47,7 @@ export function RobotProgress({ robotStep, count = 7 }: { robotStep: number | nu
 export function Check({ className }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 28 28" aria-hidden="true">
-      <circle cx="14" cy="14" r="13" fill="var(--k-ink)" />
+      <circle cx="14" cy="14" r="13" fill="var(--k-green)" />
       <path d="M8.5 14.5l3.8 3.8 7.2-8" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );

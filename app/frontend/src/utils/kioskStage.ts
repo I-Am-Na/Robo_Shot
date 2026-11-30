@@ -6,9 +6,9 @@
  *   waiting                           → waiting     (앞 차량 주유 중)
  *   ready + QR 전                     → order       (1 차량 확인 · 주문)
  *   ready + QR 표시                   → payment     (2 결제 승인)
- *   paid  + 로봇 보고 없음/1~4단계     → connecting  (3 주유구 연결)
- *   paid  + 로봇 보고 5단계            → fueling     (4 주유 중)
- *   paid  + 로봇 보고 6~7단계          → disconnecting (5 연결 해제)
+ *   paid  + 로봇 보고 없음/1~5단계     → connecting  (3 주유구 연결)
+ *   paid  + 로봇 보고 6단계(모의 주유) → fueling     (4 주유 중)
+ *   paid  + 로봇 보고 7~11단계         → disconnecting (5 연결 해제)
  *   paid  + 로봇 보고 실패/취소        → fault
  *   done  (완료 후 DONE_HOLD_MS 동안)  → done        (6 완료)
  *   긴급 정지 버튼                     → emergency
@@ -16,6 +16,11 @@
  * 로봇 보고가 없으면 robotConfirmed=false 로 두고, 화면은 그 단계를 '확인됨'으로 표시하지 않는다.
  */
 import type { CarItem, LineNum, RobotAction } from '@/types/api';
+
+/** 로봇 11단계 중: 1~5 주유구 연결, 6 주유(모의), 7~11 연결 해제·복귀 */
+const CONNECT_LAST = 5;
+const DISPENSE = 6;
+const ROBOT_STEPS_DEFAULT = 11;
 
 export type KioskStage =
   | 'idle'
@@ -82,7 +87,7 @@ export function computeStage(input: StageInput): StageResult {
   const car = pickLineCar([...input.cars], input.line, input.now);
   const a = input.action && car && input.action.car_num === car.car_num ? input.action : null;
   const robotStep = a?.step_index ?? null;
-  const base = { car, robotStep, robotStepCount: a?.step_count ?? 7, robotConfirmed: robotStep !== null };
+  const base = { car, robotStep, robotStepCount: a?.step_count ?? ROBOT_STEPS_DEFAULT, robotConfirmed: robotStep !== null };
 
   if (input.emergency) return { ...base, stage: 'emergency', step: stepOf(car, robotStep) };
   if (!car) return { ...base, stage: 'idle', step: 0 };
@@ -96,8 +101,8 @@ export function computeStage(input: StageInput): StageResult {
       return { ...base, stage: 'done', step: 7, robotConfirmed: a?.status === 'succeeded' };
     case 'paid': {
       if (a && ['failed', 'canceled'].includes(a.status)) return { ...base, stage: 'fault', step: stepOf(car, robotStep) };
-      if (robotStep === null || robotStep <= 4) return { ...base, stage: 'connecting', step: 3 };
-      if (robotStep === 5) return { ...base, stage: 'fueling', step: 4 };
+      if (robotStep === null || robotStep <= CONNECT_LAST) return { ...base, stage: 'connecting', step: 3 };
+      if (robotStep === DISPENSE) return { ...base, stage: 'fueling', step: 4 };
       return { ...base, stage: 'disconnecting', step: 5 };
     }
     default:
@@ -108,7 +113,7 @@ export function computeStage(input: StageInput): StageResult {
 function stepOf(car: CarItem | null, robotStep: number | null): number {
   if (!car) return 0;
   if (car.status === 'ready') return 1;
-  if (car.status === 'paid') return robotStep === null || robotStep <= 4 ? 3 : robotStep === 5 ? 4 : 5;
+  if (car.status === 'paid') return robotStep === null || robotStep <= CONNECT_LAST ? 3 : robotStep === DISPENSE ? 4 : 5;
   if (car.status === 'done') return 7;
   return 1;
 }

@@ -3,8 +3,16 @@
   align-items: center;
   justify-content: space-between;
   padding: var(--space-4) var(--space-8);
-  background: var(--color-surface);
-  border-bottom: 1px solid var(--color-border);
+  background: var(--color-head);
+  color: var(--color-head-text);
+  box-shadow: inset 0 -3px 0 var(--color-accent);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--color-head-text);
 }
 
 .nav {
@@ -17,9 +25,20 @@
   font-size: var(--font-size-sm);
   font-weight: 600;
   text-decoration: none;
-  color: var(--color-text-muted);
+  color: var(--color-head-muted);
 }
 
 .active {
-  color: var(--color-primary);
+  color: var(--color-accent);
+}
+
+.link:hover {
+  color: var(--color-head-text);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: 700;
+  color: var(--color-head-text);
 }

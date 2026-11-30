@@ -32,6 +32,7 @@
   box-sizing: border-box;
   overflow: hidden;
   transform-origin: center center;
+  background: var(--k-ground);
 }
 
 /* 가운데 흰 작업 영역: 왼쪽 차량·로봇 그림 / 오른쪽 고객 작업 (높이 848px 고정) */
@@ -40,9 +41,10 @@
   min-height: 0;
   display: grid;
   grid-template-columns: 820px minmax(0, 1fr);
-  margin: 0 48px;
+  margin: 20px 48px 0;
   background: var(--k-sheet);
   border-radius: 16px;
+  box-shadow: 0 1px 2px rgb(17 24 39 / 0.06);
   overflow: hidden;
   animation: stageIn 480ms var(--k-ease) both;
 }

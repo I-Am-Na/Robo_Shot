@@ -1,23 +1,37 @@
 /*
- * 고객용 키오스크 디자인 값
- * 회백색 바탕 + 흰 작업 영역 + 검정에 가까운 글자.
- * 녹색: 주요 버튼·현재 단계만 / 주황: 대기·주의만 / 빨강: 긴급 정지만.
+ * 고객용 키오스크 디자인 값: 미래형 주유소
+ * 짙은 그래파이트 상단 바 + 차가운 밝은 회색 바탕 + 흰 작업 영역. 무늬·질감 없음 (눈 피로 줄이기).
+ * 초록(에메랄드): 주요 버튼·선택·완료 / 노랑(앰버): 현재 단계·주유 진행·정지선
+ * 주황: 대기·주의만 / 빨강: 긴급 정지만.
  */
 .kiosk-theme {
-  --k-ground: #f5f5f2;
+  --k-ground: #e8edf1;
   --k-sheet: #ffffff;
-  --k-soft: #eeefea;
-  --k-ink: #17201d;
-  --k-ink2: #3b4642;
-  --k-muted: #5c6662;
-  --k-rule: #dfe0da;
-  --k-rule2: #c9ccc4;
-  --k-green: #205747;
+  --k-soft: #eef2f5;
+  --k-ink: #111827;
+  --k-ink2: #374151;
+  --k-muted: #5b6676;
+  --k-rule: #e2e8ee;
+  --k-rule2: #c8d1da;
+
+  --k-green: #0b7a54;
+  --k-green-dark: #075e41;
+  --k-green-soft: #e1f4ec;
   --k-green-ink: #ffffff;
-  --k-warn: #a8500f;
-  --k-warn-soft: #fbf0e4;
-  --k-danger: #c8322d;
-  --k-danger-soft: #fcefee;
+  --k-yellow: #f5b400;
+  --k-yellow-soft: #fff1c2;
+  --k-yellow-ink: #111827;
+
+  /* 상단 바 (어두운 면) */
+  --k-head: #121b26;
+  --k-head-ink: #f3f6f9;
+  --k-head-muted: #9aa8b8;
+  --k-head-done: #5fd3a5;
+
+  --k-warn: #b45309;
+  --k-warn-soft: #fdebd8;
+  --k-danger: #d0342c;
+  --k-danger-soft: #fdecea;
 
   --k-font: 'Pretendard Variable', Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', system-ui, sans-serif;
   --k-radius: 14px;

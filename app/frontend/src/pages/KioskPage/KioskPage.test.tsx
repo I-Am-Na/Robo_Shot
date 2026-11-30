@@ -67,18 +67,20 @@ it('moves through idle → order → payment → robot steps → done for its ow
 
   action = {
     id: 1, car_num: '12가3456', line_num: 2, fuel_type: '휘발유', amount: 50000, status: 'running',
-    step: '주유', step_index: 5, step_count: 7, message: null, created_at: now(), started_at: now(), finished_at: null,
+    step: '주유', step_index: 6, step_count: 11, message: null, dispensed_amount: 17000, dispensed_liters: 10, created_at: now(), started_at: now(), finished_at: null,
   };
   await tick();
   await tick();
   expect(screen.getByText('노즐을 연결하고 연료를 넣고 있습니다')).toBeInTheDocument();
+  expect(await screen.findByText('17,000')).toBeInTheDocument(); // 로봇이 보고한 모의 주유 금액 (올라가는 효과 뒤)
 
   cars = [car({ status: 'done', status_updated_at: now() })];
-  action = { ...action, status: 'succeeded', step_index: 7 };
+  action = { ...action, status: 'succeeded', step_index: 11, dispensed_amount: 50000, dispensed_liters: 29.41 };
   await tick();
   await tick();
   expect(screen.getByText('주유가 끝났습니다')).toBeInTheDocument();
   expect(screen.getByText('앞쪽 출구로 천천히 출발해 주세요')).toBeInTheDocument();
+  expect(await screen.findByText('29.4')).toBeInTheDocument();
 });
 
 it('waiting car on this line sees queue screen', async () => {

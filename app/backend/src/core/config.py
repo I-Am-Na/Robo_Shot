@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     # 개발용 API(POST /dev/reset: 테스트 데이터 초기화·삭제). 실제 운영에서는 .env에 ENABLE_DEV_TOOLS=false
     enable_dev_tools: bool = True
 
+    # 모의 주유 단가(원/L). 리터 = 결제 금액 / 단가 로 화면에 보여줄 '모의' 값이며 실제 가격이 아니다.
+    mock_unit_price_gasoline: float = 1700.0
+    mock_unit_price_diesel: float = 1600.0
+
     @property
     def database_url(self) -> str:
         return (

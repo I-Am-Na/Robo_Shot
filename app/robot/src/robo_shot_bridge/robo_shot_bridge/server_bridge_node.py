@@ -7,6 +7,7 @@
      결과 실패 → 그 차량은 자동으로 다시 시작하지 않음 (로그 확인 필요)
   4. 실행 기록(robot_action): goal 전송 시 POST /robot/actions, 수락·단계·결과 때 PUT /robot/actions/{id}
      기록 실패는 로그만 남기고 주유는 계속한다.
+     모의 주유(6단계) 금액·리터는 0.5초에 한 번만 서버에 보낸다 (단계가 바뀌면 바로).
 
 파라미터
   server_url     (string, 기본 http://localhost:8000)
@@ -19,9 +20,14 @@ from action_msgs.msg import GoalStatus
 from rclpy.action import ActionClient
 from rclpy.node import Node
 
+import time
+
 from robo_shot_bridge.dispatcher import Dispatcher
 from robo_shot_bridge.server_client import RobotTask, ServerClient, ServerError
 from robo_shot_interfaces.action import Fueling
+
+FEEDBACK_MIN_INTERVAL = 0.5
+STEP_COUNT_DONE = Fueling.Goal.STEP_COUNT if hasattr(Fueling.Goal, "STEP_COUNT") else 11
 
 
 class ServerBridgeNode(Node):
@@ -38,6 +44,7 @@ class ServerBridgeNode(Node):
         self._server = ServerClient(server_url)
         self._dispatcher = Dispatcher()
         self._action_ids: dict[str, int] = {}  # car_num -> robot_action id (진행 중인 기록)
+        self._last_fb: tuple[int, float] = (0, 0.0)  # (step_index, 마지막으로 서버에 보낸 시각)
         self._action = ActionClient(self, Fueling, action_name)
         self._timer = self.create_timer(poll_interval, self._poll)
         self.get_logger().info(f"polling {server_url}/robot/task every {poll_interval}s, action='{action_name}'")
@@ -80,6 +87,7 @@ class ServerBridgeNode(Node):
         msg.line_num = int(task.line_num)
         msg.fuel_type = task.fuel_type
         msg.amount = int(task.amount)
+        msg.unit_price = float(task.unit_price or 0.0)  # 0이면 로봇 쪽 기본 단가
 
         car_num = task.car_num
         self._dispatcher.on_goal_sent(car_num)
@@ -100,22 +108,35 @@ class ServerBridgeNode(Node):
 
     def _on_feedback(self, feedback_msg) -> None:
         fb = feedback_msg.feedback
-        self.get_logger().info(f"  [{fb.step_index}/{fb.step_count}] {fb.step}")
+        step_index = int(fb.step_index)
+        last_index, last_at = self._last_fb
+        now = time.monotonic()
+        if step_index == last_index and now - last_at < FEEDBACK_MIN_INTERVAL:
+            return  # 모의 주유 중 금액 갱신은 0.5초에 한 번만 (화면은 그 사이를 속도 추정으로 채운다)
+        self._last_fb = (step_index, now)
+        if step_index != last_index:
+            self.get_logger().info(f"  [{step_index}/{fb.step_count}] {fb.step}")
         car_num = self._dispatcher.active_car
         if car_num:
-            self._record(car_num, "running", step=fb.step, step_index=int(fb.step_index),
-                         step_count=int(fb.step_count))
+            self._record(car_num, "running", step=fb.step, step_index=step_index,
+                         step_count=int(fb.step_count), dispensed_amount=int(fb.dispensed_amount),
+                         dispensed_liters=round(float(fb.dispensed_liters), 2))
 
     def _on_result(self, car_num: str, future) -> None:
         wrapped = future.result()
-        success = wrapped.status == GoalStatus.STATUS_SUCCEEDED and wrapped.result.success
+        res = wrapped.result
+        self._last_fb = (0, 0.0)
+        success = wrapped.status == GoalStatus.STATUS_SUCCEEDED and res.success
         self._dispatcher.on_fueling_finished(car_num, success)
+        amounts = {"dispensed_amount": int(res.dispensed_amount), "dispensed_liters": round(float(res.dispensed_liters), 2)}
         if success:
-            self._record(car_num, "succeeded", finished=True, message=wrapped.result.message or None)
-        elif wrapped.status == GoalStatus.STATUS_CANCELED:
-            self._record(car_num, "canceled", finished=True, message=wrapped.result.message or None)
+            self._record(car_num, "succeeded", finished=True, message=res.message or None,
+                         step_index=STEP_COUNT_DONE, step_count=STEP_COUNT_DONE, **amounts)
         else:
-            self._record(car_num, "failed", finished=True, message=wrapped.result.message or f"status={wrapped.status}")
+            detail = f"[{res.error_code}] {res.message}" if res.error_code else (res.message or f"status={wrapped.status}")
+            status = "canceled" if wrapped.status == GoalStatus.STATUS_CANCELED else "failed"
+            self._record(car_num, status, finished=True, message=detail[:255],
+                         step_index=int(res.failed_step) or None, **amounts)
         if success:
             self.get_logger().info(f"주유 완료: {car_num}")
             self._report_complete(car_num)

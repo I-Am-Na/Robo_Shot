@@ -1,7 +1,15 @@
-"""중간 연결 노드 + 주유 액션 서버(시뮬레이션) 실행.
+"""중간 연결 노드 + (시뮬레이션) 로봇 노드 실행.
 
-ros2 launch robo_shot_bridge robo_shot.launch.py server_url:=http://localhost:8000 step_seconds:=1.0
-실제 로봇 액션 서버를 따로 띄울 때는 use_sim_robot:=false
+ros2 launch robo_shot_bridge robo_shot.launch.py server_url:=http://localhost:8000
+  motion_seconds:=1.0   시뮬레이션 동작 1개 시간
+  flow_lps:=2.0         모의 주유 속도(L/s)
+  backend:=sim|doosan   동작 수행 방식
+  use_sim_robot:=false  로봇 노드를 로봇 PC에서 따로 띄울 때
+
+노드
+  server_bridge          서버 polling → Fueling 전송 → 완료 보고
+  fueling_action_server  Fueling 1건 → 11단계 동작 액션을 차례로 호출
+  fuel_motion_server     단계별 동작 액션 11개 + 정지/해제 서비스
 """
 
 from launch import LaunchDescription
@@ -12,29 +20,27 @@ from launch_ros.actions import Node
 
 
 def generate_launch_description() -> LaunchDescription:
-    server_url = LaunchConfiguration("server_url")
-    poll_interval = LaunchConfiguration("poll_interval")
-    step_seconds = LaunchConfiguration("step_seconds")
-    use_sim_robot = LaunchConfiguration("use_sim_robot")
-
+    arg = LaunchConfiguration
+    use_sim_robot = arg("use_sim_robot")
     return LaunchDescription([
         DeclareLaunchArgument("server_url", default_value="http://localhost:8000"),
         DeclareLaunchArgument("poll_interval", default_value="2.0"),
-        DeclareLaunchArgument("step_seconds", default_value="1.0"),
+        DeclareLaunchArgument("motion_seconds", default_value="1.0"),
+        DeclareLaunchArgument("flow_lps", default_value="2.0"),
+        DeclareLaunchArgument("backend", default_value="sim"),
         DeclareLaunchArgument("use_sim_robot", default_value="true"),
         Node(
-            package="robo_shot_bridge",
-            executable="server_bridge",
-            name="server_bridge",
-            output="screen",
-            parameters=[{"server_url": server_url, "poll_interval": poll_interval}],
+            package="robo_shot_bridge", executable="server_bridge", name="server_bridge", output="screen",
+            parameters=[{"server_url": arg("server_url"), "poll_interval": arg("poll_interval")}],
         ),
         Node(
-            package="robo_shot_bridge",
-            executable="fueling_action_server",
-            name="fueling_action_server",
-            output="screen",
-            parameters=[{"step_seconds": step_seconds}],
+            package="robo_shot_bridge", executable="fueling_action_server", name="fueling_action_server",
+            output="screen", condition=IfCondition(use_sim_robot),
+        ),
+        Node(
+            package="robo_shot_bridge", executable="fuel_motion_server", name="fuel_motion_server", output="screen",
+            parameters=[{"backend": arg("backend"), "motion_seconds": arg("motion_seconds"),
+                         "flow_lps": arg("flow_lps")}],
             condition=IfCondition(use_sim_robot),
         ),
     ])

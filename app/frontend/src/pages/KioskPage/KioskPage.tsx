@@ -36,6 +36,8 @@ import type { LineNum, RobotAction } from '@/types/api';
 import { computeStage, queuePosition, type KioskStage } from '@/utils/kioskStage';
 
 const POLL_MS = 1500;
+/** 로봇 실행 기록 조회 간격. 주유 금액이 자주 갱신되도록 차량 목록보다 짧게 */
+const ACTION_POLL_MS = 1000;
 const AUTO_RETRY = 2;
 const DEV = import.meta.env.DEV;
 
@@ -105,7 +107,7 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
       .then(setAction)
       .catch(() => undefined);
   }, [actionCar]);
-  usePolling(pollAction, POLL_MS);
+  usePolling(pollAction, ACTION_POLL_MS);
   useEffect(() => {
     if (!actionCar) setAction(null);
   }, [actionCar]);
@@ -158,6 +160,9 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
   // ---- 화면 ----
   const amount = (order.carNum === car?.car_num ? order.order?.amount : null) ?? action?.amount ?? null;
   const fuelType = car?.fuel_type ?? (order.carNum === car?.car_num ? order.order?.fuelType : null) ?? null;
+  // 로봇이 보고한 모의 주유 금액·리터 (6단계에서 올라감)
+  const dispensed = action?.dispensed_amount ?? null;
+  const liters = action?.dispensed_liters ?? null;
 
   const stepper = (() => {
     let mode: StepperMode = 'normal';
@@ -211,11 +216,15 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
           robotStepCount={result.robotStepCount}
           amount={amount}
           fuelType={fuelType}
+          dispensed={dispensed}
+          liters={liters}
         />
       );
       break;
     case 'done':
-      body = <DonePanel amount={amount} fuelType={fuelType} robotConfirmed={result.robotConfirmed} />;
+      body = (
+        <DonePanel amount={amount} fuelType={fuelType} robotConfirmed={result.robotConfirmed} dispensed={dispensed} liters={liters} />
+      );
       break;
     case 'waiting':
       body = <WaitingPanel myLine={lineNum} busyLine={busyLine} position={car ? queuePosition(cars, car) : 1} />;

@@ -4,6 +4,9 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+import logging
+
+from src.infrastructure.db.migrations import add_missing_columns
 from src.infrastructure.db.models import Base
 from src.infrastructure.db.session import engine
 from src.presentation.api.v1.routers import car, dev, robot
@@ -13,6 +16,9 @@ from src.presentation.api.v1.routers import car, dev, robot
 async def lifespan(app: FastAPI):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        added = await conn.run_sync(add_missing_columns)
+        if added:
+            logging.getLogger(__name__).info("DB 열 추가: %s", ", ".join(added))
     yield
     await engine.dispose()
 

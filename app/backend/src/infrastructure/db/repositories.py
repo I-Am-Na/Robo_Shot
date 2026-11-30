@@ -116,6 +116,8 @@ def _to_action(row: RobotActionModel) -> RobotAction:
         step_index=row.step_index,
         step_count=row.step_count,
         message=row.message,
+        dispensed_amount=row.dispensed_amount,
+        dispensed_liters=row.dispensed_liters,
         created_at=row.created_at,
         started_at=row.started_at,
         finished_at=row.finished_at,
@@ -124,7 +126,7 @@ def _to_action(row: RobotActionModel) -> RobotAction:
 
 _ACTION_FIELDS = (
     "car_num", "line_num", "fuel_type", "amount", "status", "step", "step_index", "step_count",
-    "message", "created_at", "started_at", "finished_at",
+    "message", "dispensed_amount", "dispensed_liters", "created_at", "started_at", "finished_at",
 )
 
 
