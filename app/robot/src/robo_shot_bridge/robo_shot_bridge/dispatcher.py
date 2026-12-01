@@ -76,51 +76,113 @@ class StopControl:
 
     - 서버 polling 에 stop=true 가 오면 /robo_shot/robot/stop 을 부른다 (같은 stop_id 는 성공할 때까지만).
       실패하면 retry_s 뒤 다시 부른다 (서버에는 그때마다 결과를 보고).
-    - 관리자가 해제해서 stop=false 가 되면, 우리가 한 번이라도 정지를 보냈을 때만 /robo_shot/robot/reset 을 부른다.
-      reset 이 거절되면(동작이 아직 안 끝남 등) 다음 polling 에서 다시 부른다.
-    - 서비스 호출이 진행 중이면 새로 부르지 않는다.
+    - reset 은 서버가 시킬 때만 한다: 관리자가 해제하면 polling 에 reset_id 가 온다 → /robo_shot/robot/reset
+      → 성공하면 서버에 보고(PUT /robot/stop/{id}/reset). 보고가 실패하면 다음 polling 에서 보고만 다시 한다.
+      reset 할 일은 서버에 남으므로, 브리지가 재시작돼 이 객체가 새로 만들어져도 이어서 한다.
+      (브리지 기억만으로 reset 하지 않는다: 손으로 부른 정지를 멋대로 풀거나, 동작 중 순서 상태를 지우지 않게)
+    - 정지 결과 보고(PUT /robot/stop/{id}/ack)가 실패하면 결과를 보관했다가 다음 polling 에 보고만 다시 한다
+      (로봇 정지 서비스는 다시 부르지 않음). 서버가 그 정지를 더 이상 요구하지 않거나(해제·다른 정지),
+      서버가 409·404 로 답하면 보관한 결과를 버린다.
+    - 서비스 호출은 한 번에 하나. 응답이 call_timeout_s 안에 없으면 expire() 가 그 호출을 끝낸다
+      (정지는 실패로 보고·재시도, reset 은 다음 polling 에 다시). 늦게 온 응답은 토큰으로 구분해
+      새 호출의 진행 표시를 건드리지 않는다. 늦게라도 '멈춤 성공'이 오면 그것은 반영한다 (실제로 멈췄으므로).
     """
 
-    def __init__(self, retry_s: float = 3.0) -> None:
+    def __init__(self, retry_s: float = 3.0, call_timeout_s: float = 5.0) -> None:
         self.retry_s = retry_s
+        self.call_timeout_s = call_timeout_s
         self.confirmed_id: int | None = None  # 로봇이 멈췄다고 답한 stop_id
-        self.robot_stopped = False  # 정지를 보낸 적이 있어 해제 때 reset 이 필요함
-        self.in_flight = False
+        self.robot_stopped = False  # 이번 실행에서 정지를 보냄 (해제 전까지 새 주유 안 함)
+        self.reset_done_id: int | None = None  # reset 을 마쳤지만 서버 보고가 아직일 수 있는 stop_id
         self._last_fail_at: float | None = None
         self._last_fail_id: int | None = None
+        self._seq = 0
+        self._token: int | None = None  # 진행 중인 호출
+        self._kind: str | None = None  # 'stop' | 'reset'
+        self._call_id: int | None = None
+        self._since = 0.0
+        self.pending_ack: tuple[int, bool, str] | None = None  # 서버에 아직 못 보낸 정지 결과 (stop_id, stopped, message)
+
+    @property
+    def in_flight(self) -> bool:
+        return self._token is not None
 
     @property
     def holding(self) -> bool:
         """정지 상태: 새 주유를 시작하지 않는다."""
         return self.robot_stopped or self.in_flight
 
-    def next_call(self, stop: bool, stop_id: int | None, now: float) -> str | None:
-        """이번 polling 에서 부를 서비스: 'stop' | 'reset' | None."""
+    def next_call(self, stop: bool, stop_id: int | None, reset_id: int | None, now: float) -> str | None:
+        """이번 polling 에서 할 일: 'stop' | 'reset' | 'reset_ack' | None. (먼저 expire(now) 를 부를 것)"""
         if self.in_flight:
             return None
+        if self.pending_ack is not None:
+            ack_id, ack_ok, _ = self.pending_ack
+            if not stop or stop_id != ack_id:
+                self.pending_ack = None  # 서버가 그 정지를 더 이상 요구하지 않음 (해제됐거나 새 정지)
+            elif ack_ok or not self._retry_due(stop_id, now):
+                return "stop_ack"  # 결과 보고만 다시 (실패였고 재시도 때가 됐으면 아래에서 정지를 다시 부름)
         if stop:
             if stop_id is None or stop_id == self.confirmed_id:
                 return None
-            if self._last_fail_id == stop_id and self._last_fail_at is not None and now - self._last_fail_at < self.retry_s:
+            if not self._retry_due(stop_id, now):
                 return None
             return "stop"
-        if self.robot_stopped:
-            return "reset"
+        if reset_id is not None:
+            # 이미 reset 했는데 서버가 아직 모르면 보고만 다시 (reset 을 두 번 하지 않음)
+            return "reset_ack" if reset_id == self.reset_done_id else "reset"
         return None
 
-    def on_call_sent(self) -> None:
-        self.in_flight = True
+    def on_call_sent(self, kind: str, call_id: int, now: float) -> int:
+        """서비스 호출 시작. 응답 콜백에 넘길 토큰을 돌려준다."""
+        self._seq += 1
+        self._token, self._kind, self._call_id, self._since = self._seq, kind, call_id, now
+        return self._seq
 
-    def on_stop_result(self, stop_id: int, success: bool, now: float) -> None:
-        self.in_flight = False
-        self.robot_stopped = True  # 성공·실패 상관없이 정지를 보냈으므로 해제 때 reset 한다
+    def expire(self, now: float) -> tuple[str, int] | None:
+        """응답이 call_timeout_s 를 넘긴 호출을 끝낸다. 끝낸 호출이 있으면 (kind, id)."""
+        if not self.in_flight or now - self._since < self.call_timeout_s:
+            return None
+        kind, call_id = self._kind, self._call_id
+        self._clear()
+        if kind == "stop":
+            self._record_stop_failure(call_id, now)
+        return kind, call_id
+
+    def on_stop_result(self, token: int, stop_id: int, success: bool, now: float) -> None:
+        if token == self._token:
+            self._clear()
+        elif not success:
+            return  # 이미 시간 초과로 실패 처리한 늦은 응답
         if success:
+            self.robot_stopped = True
             self.confirmed_id = stop_id
             self._last_fail_id = self._last_fail_at = None
         else:
-            self._last_fail_id, self._last_fail_at = stop_id, now
+            self._record_stop_failure(stop_id, now)
 
-    def on_reset_result(self, success: bool) -> None:
-        self.in_flight = False
+    def on_reset_result(self, token: int, reset_id: int, success: bool) -> None:
+        if token == self._token:
+            self._clear()
         if success:
             self.robot_stopped = False
+            self.reset_done_id = reset_id
+
+    def keep_ack(self, stop_id: int, stopped: bool, message: str) -> None:
+        """보고할 정지 결과를 보관 (보고에 성공하면 ack_done)."""
+        self.pending_ack = (stop_id, stopped, message)
+
+    def ack_done(self, stop_id: int) -> None:
+        """보고 성공, 또는 서버가 409·404 로 더 받지 않음 → 보관한 결과를 버린다."""
+        if self.pending_ack is not None and self.pending_ack[0] == stop_id:
+            self.pending_ack = None
+
+    def _retry_due(self, stop_id: int, now: float) -> bool:
+        return not (self._last_fail_id == stop_id and self._last_fail_at is not None and now - self._last_fail_at < self.retry_s)
+
+    def _record_stop_failure(self, stop_id: int, now: float) -> None:
+        self.robot_stopped = True  # 정지를 보냈으므로 해제 전까지 새 주유 안 함
+        self._last_fail_id, self._last_fail_at = stop_id, now
+
+    def _clear(self) -> None:
+        self._token = self._kind = self._call_id = None

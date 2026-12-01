@@ -11,7 +11,8 @@
   5. 화면 긴급 정지: 주유 중에도 매 polling 마다 GET /robot/task 를 확인한다.
      stop=true → /robo_shot/robot/stop (std_srvs/Trigger) 호출 → PUT /robot/stop/{stop_id}/ack 로 응답 그대로 보고
      (멈춤은 로봇 응답 success=true 로만 확인. 주유 중이던 Fueling 은 STOPPED 로 실패 처리된다)
-     관리자가 해제해 stop=false → /robo_shot/robot/reset 호출 (거절되면 다음 polling 에서 다시)
+     관리자가 해제하면 reset_id 가 옴 → /robo_shot/robot/reset → PUT /robot/stop/{reset_id}/reset
+     (거절되면 다음 polling 에서 다시. 할 일이 서버에 남아 브리지가 재시작돼도 이어서 한다)
 
 파라미터
   server_url     (string, 기본 http://localhost:8000)
@@ -93,60 +94,99 @@ class ServerBridgeNode(Node):
     # --- 긴급 정지 ---
 
     def _handle_stop(self, task: RobotTask) -> None:
-        call = self._stop.next_call(task.stop, task.stop_id, time.monotonic())
+        now = time.monotonic()
+        expired = self._stop.expire(now)
+        if expired is not None:
+            kind, call_id = expired
+            if kind == "stop":
+                msg = f"로봇 정지 서비스가 {self._stop.call_timeout_s:.0f}초 안에 응답하지 않았습니다. 현장 비상 정지 장치를 사용하세요."
+                self.get_logger().error(f"정지 #{call_id}: {msg}")
+                self._ack_stop(call_id, False, msg)
+            else:
+                self.get_logger().warn(f"reset #{call_id}: 응답 없음, 다시 시도합니다.")
+        call = self._stop.next_call(task.stop, task.stop_id, task.reset_id, now)
         if call == "stop":
             self._call_stop(int(task.stop_id))
         elif call == "reset":
-            self._call_reset()
+            self._call_reset(int(task.reset_id))
+        elif call == "reset_ack":
+            self._ack_reset(int(task.reset_id))
+        elif call == "stop_ack":
+            self._send_pending_ack()
 
     def _call_stop(self, stop_id: int) -> None:
         self.get_logger().error(f"화면 긴급 정지 요청 #{stop_id}: 로봇에 정지를 보냅니다.")
         if not self._stop_srv.service_is_ready():
             msg = "로봇 정지 서비스(/robo_shot/robot/stop)가 없습니다. 현장 비상 정지 장치를 사용하세요."
             self.get_logger().error(msg)
-            self._stop.on_stop_result(stop_id, False, time.monotonic())
+            token = self._stop.on_call_sent("stop", stop_id, time.monotonic())
+            self._stop.on_stop_result(token, stop_id, False, time.monotonic())
             self._ack_stop(stop_id, False, msg)
             return
-        self._stop.on_call_sent()
+        token = self._stop.on_call_sent("stop", stop_id, time.monotonic())
         future = self._stop_srv.call_async(Trigger.Request())
-        future.add_done_callback(lambda f: self._on_stop_response(stop_id, f))
+        future.add_done_callback(lambda f: self._on_stop_response(token, stop_id, f))
 
-    def _on_stop_response(self, stop_id: int, future) -> None:
+    def _on_stop_response(self, token: int, stop_id: int, future) -> None:
         try:
             res = future.result()
             ok, msg = bool(res.success), res.message
         except Exception as e:  # noqa: BLE001 - 서비스 호출 실패도 결과로 보고한다
             ok, msg = False, f"정지 서비스 호출 실패: {e}"
-        self._stop.on_stop_result(stop_id, ok, time.monotonic())
+        self._stop.on_stop_result(token, stop_id, ok, time.monotonic())
         (self.get_logger().warn if ok else self.get_logger().error)(f"정지 응답 #{stop_id}: success={ok} {msg}")
         self._ack_stop(stop_id, ok, msg)
 
     def _ack_stop(self, stop_id: int, ok: bool, msg: str) -> None:
+        self._stop.keep_ack(stop_id, ok, msg)  # 보고가 실패해도 결과를 잃지 않게 먼저 보관
+        self._send_pending_ack()
+
+    def _send_pending_ack(self) -> None:
+        pending = self._stop.pending_ack
+        if pending is None:
+            return
+        stop_id, ok, msg = pending
         try:
             self._server.ack_stop(stop_id, ok, msg)
         except ServerError as e:
-            self.get_logger().warn(f"정지 결과 보고 실패 (다음에 다시 보고하지 않음, 로봇 상태는 유지): {e}")
+            if e.status in (404, 409):
+                # 이미 해제됐거나 없는 정지: 더 보고할 필요 없음 (로봇은 정지 상태 그대로, reset 은 서버가 시킬 때)
+                self.get_logger().warn(f"정지 #{stop_id} 결과 보고 중단 (서버 {e.status}): {e}")
+                self._stop.ack_done(stop_id)
+            else:
+                self.get_logger().warn(f"정지 #{stop_id} 결과 보고 실패, 다음 polling 에서 다시 보고합니다: {e}",
+                                       throttle_duration_sec=5.0)
+            return
+        self._stop.ack_done(stop_id)
 
-    def _call_reset(self) -> None:
+    def _call_reset(self, reset_id: int) -> None:
         if not self._reset_srv.service_is_ready():
             self.get_logger().warn("정지 해제: /robo_shot/robot/reset 서비스가 없습니다. 다시 시도합니다.",
                                    throttle_duration_sec=10.0)
             return
-        self._stop.on_call_sent()
+        token = self._stop.on_call_sent("reset", reset_id, time.monotonic())
         future = self._reset_srv.call_async(Trigger.Request())
-        future.add_done_callback(self._on_reset_response)
+        future.add_done_callback(lambda f: self._on_reset_response(token, reset_id, f))
 
-    def _on_reset_response(self, future) -> None:
+    def _on_reset_response(self, token: int, reset_id: int, future) -> None:
         try:
             res = future.result()
             ok, msg = bool(res.success), res.message
         except Exception as e:  # noqa: BLE001
             ok, msg = False, str(e)
-        self._stop.on_reset_result(ok)
+        self._stop.on_reset_result(token, reset_id, ok)
         if ok:
-            self.get_logger().info(f"관리자 해제 → 로봇 정지 해제: {msg}")
+            self.get_logger().info(f"관리자 해제 #{reset_id} → 로봇 정지 해제: {msg}")
+            self._ack_reset(reset_id)
         else:
             self.get_logger().warn(f"로봇 정지 해제 거절 (다음 polling 에서 다시): {msg}", throttle_duration_sec=5.0)
+
+    def _ack_reset(self, reset_id: int) -> None:
+        try:
+            self._server.ack_reset(reset_id)
+            self.get_logger().info(f"서버에 reset 보고 #{reset_id} → 주유 다시 가능")
+        except ServerError as e:
+            self.get_logger().warn(f"reset 보고 실패, 다음 polling 에서 다시 보고합니다: {e}", throttle_duration_sec=10.0)
 
     # --- 액션 ---
 
