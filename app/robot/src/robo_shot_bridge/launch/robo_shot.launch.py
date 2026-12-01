@@ -3,7 +3,8 @@
 ros2 launch robo_shot_bridge robo_shot.launch.py server_url:=http://localhost:8000
   motion_seconds:=1.0   시뮬레이션 동작 1개 시간
   flow_lps:=2.0         모의 주유 속도(L/s)
-  backend:=sim|doosan   동작 수행 방식
+  backend:=sim|doosan   동작 수행 방식 (doosan: dsr_bringup2 를 먼저 띄우고 로봇을 자율 모드로)
+  robot_id:=dsr01 robot_model:=m0609  두산 로봇 namespace/모델
   use_sim_robot:=false  로봇 노드를 로봇 PC에서 따로 띄울 때
 
 노드
@@ -18,6 +19,10 @@ from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
+from robo_shot_bridge.poses import HOME
+
+HOME_JOINTS = [float(v) for v in HOME]  # go_home 대기 자세 (poses.HOME)
+
 
 def generate_launch_description() -> LaunchDescription:
     arg = LaunchConfiguration
@@ -29,6 +34,8 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("flow_lps", default_value="2.0"),
         DeclareLaunchArgument("backend", default_value="sim"),
         DeclareLaunchArgument("use_sim_robot", default_value="true"),
+        DeclareLaunchArgument("robot_id", default_value="dsr01"),
+        DeclareLaunchArgument("robot_model", default_value="m0609"),
         Node(
             package="robo_shot_bridge", executable="server_bridge", name="server_bridge", output="screen",
             parameters=[{"server_url": arg("server_url"), "poll_interval": arg("poll_interval")}],
@@ -40,7 +47,8 @@ def generate_launch_description() -> LaunchDescription:
         Node(
             package="robo_shot_bridge", executable="fuel_motion_server", name="fuel_motion_server", output="screen",
             parameters=[{"backend": arg("backend"), "motion_seconds": arg("motion_seconds"),
-                         "flow_lps": arg("flow_lps")}],
+                         "flow_lps": arg("flow_lps"), "home_joints": HOME_JOINTS,
+                         "robot_id": arg("robot_id"), "robot_model": arg("robot_model")}],
             condition=IfCondition(use_sim_robot),
         ),
     ])

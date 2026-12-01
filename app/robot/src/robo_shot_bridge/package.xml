@@ -6,7 +6,8 @@
   <description>
     서버(FastAPI) ↔ 주유 로봇 연결.
     server_bridge: GET /robot/task polling → Fueling 액션 전송 → 완료 시 PUT /car/{car_num}/complete
-    fueling_action_server: Fueling 액션 서버 (주유 동작 시퀀스, 현재는 시뮬레이션)
+    fueling_action_server: Fueling 액션 서버 (주유 11단계 순서)
+    fuel_motion_server: 단계별 동작 액션 (backend sim | doosan)
   </description>
   <maintainer email="dev@robo-shot.local">Robo_Shot</maintainer>
   <license>Apache-2.0</license>
@@ -17,6 +18,9 @@
   <exec_depend>action_msgs</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
+  <!-- backend:=doosan 일 때만 필요 (DR_init, DSR_ROBOT2, MoveStop) -->
+  <exec_depend>dsr_common2</exec_depend>
+  <exec_depend>dsr_msgs2</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
 

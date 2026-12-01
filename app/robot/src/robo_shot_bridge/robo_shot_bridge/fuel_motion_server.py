@@ -20,6 +20,8 @@
   flow_lps        모의 주유 속도 L/s   (기본 2.0)
   check_order     순서 검사            (기본 true)
   home_joints     대기 자세 관절값 6개 (doosan)
+  robot_id        두산 로봇 namespace  (기본 dsr01, doosan)
+  robot_model     두산 로봇 모델       (기본 m0609, doosan)
 """
 
 import threading
@@ -52,11 +54,17 @@ class FuelMotionServer(Node):
         self.declare_parameter("flow_lps", 2.0)
         self.declare_parameter("check_order", True)
         self.declare_parameter("home_joints", [0.0])
+        self.declare_parameter("robot_id", "dsr01")
+        self.declare_parameter("robot_model", "m0609")
 
         backend = self.get_parameter("backend").value
         if backend == "doosan":
             home = [float(v) for v in self.get_parameter("home_joints").value]
-            self._backend = make_doosan_backend(self, home if len(home) == 6 else [])
+            self._backend = make_doosan_backend(
+                self, home if len(home) == 6 else [],
+                robot_id=self.get_parameter("robot_id").value,
+                robot_model=self.get_parameter("robot_model").value,
+            )
         else:
             self._backend = SimBackend(float(self.get_parameter("motion_seconds").value))
         self._flow_lps = float(self.get_parameter("flow_lps").value)
@@ -210,6 +218,7 @@ class FuelMotionServer(Node):
             res.success, res.message = False, "동작이 아직 끝나지 않았습니다."
             return res
         self._stop.clear()
+        self._backend.reset()
         self.state.reset()
         res.success, res.message = True, "정지 해제, 상태 초기화 (빈손)"
         self.get_logger().info(res.message)
