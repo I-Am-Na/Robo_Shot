@@ -1,3 +1,4 @@
+import base64
 import logging
 
 from fastapi import APIRouter, Depends, Query
@@ -12,7 +13,9 @@ from src.application.car.use_cases import (
     PayUseCase,
     VisitCarUseCase,
 )
+from src.core.config import settings
 from src.core.dependencies import (
+    get_ad_recommendation_service,
     get_complete_fueling_use_case,
     get_leave_car_use_case,
     get_list_cars_use_case,
@@ -44,13 +47,28 @@ async def upsert_car(
     use_case: VisitCarUseCase = Depends(get_visit_car_use_case),
 ):
     try:
-        result = await use_case.execute(VisitCarInput(**body.model_dump()))
+        result = await use_case.execute(
+            VisitCarInput(**body.model_dump(exclude={"snapshot_b64", "car_bbox"}))
+        )
     except Exception as exc:
         logger.exception("PUT /car failed")
         return JSONResponse(
             status_code=500,
             content=CarVisitResponse(success=False, message=str(exc)).model_dump(),
         )
+    if settings.ad_enabled and body.is_line and body.snapshot_b64 and result.status in ("ready", "waiting"):
+        try:
+            raw_b64 = body.snapshot_b64.split(",", 1)[-1].strip()
+            image_bytes = base64.b64decode(raw_b64, validate=True)
+            get_ad_recommendation_service().trigger(
+                session_id=body.car_num,
+                image_bytes=image_bytes,
+                car_num=body.car_num,
+                line_num=body.line_num,
+                car_bbox=body.car_bbox,
+            )
+        except Exception as exc:  # noqa: BLE001 - 광고 모듈 장애가 차량 진입 처리를 절대 막지 않는다
+            logger.warning("PUT /car 광고 백그라운드 트리거 건너뜀 car_num=%s: %s", body.car_num, exc)
     return CarVisitResponse(**result.model_dump())
 
 

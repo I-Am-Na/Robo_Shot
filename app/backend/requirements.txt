@@ -14,7 +14,13 @@ langchain-openai==1.8.5
 langchain-core==1.8.5
 python-dotenv==1.2.4
 
+# 상황 인식 맞춤형 광고 추천 (Open-Meteo HTTP + 이미지 리사이즈 + 로컬 임베딩 + ChromaDB)
+httpx==0.29.0
+Pillow==13.0.0
+python-multipart==0.0.34
+chromadb==1.5.9
+sentence-transformers==6.3.0
+
 # test
 pytest==9.2.0
 pytest-asyncio==1.5.0
-httpx==0.29.0

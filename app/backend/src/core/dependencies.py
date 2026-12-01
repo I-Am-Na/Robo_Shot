@@ -214,3 +214,96 @@ def get_voice_order_service(session: AsyncSession = Depends(get_session)) -> Voi
         fuel_prices=voice_fuel_prices(),
         server_tts=settings.voice_tts_provider == "openai",
     )
+
+
+# ---- 상황 인식 맞춤형 광고 추천 ----
+_ad_context_service = None
+_ad_sessions = None
+_ad_recommendation_service = None
+
+
+def get_ad_context_service():
+    """로컬 KST 시간 + 1시간 캐시 Open-Meteo 날씨 컨텍스트 싱글톤."""
+    global _ad_context_service
+    if _ad_context_service is None:
+        from src.application.ad.context_service import ContextService
+        from src.infrastructure.ad.open_meteo import OpenMeteoWeatherClient
+
+        _ad_context_service = ContextService(
+            weather_client=OpenMeteoWeatherClient(
+                timeout=settings.ad_weather_timeout_seconds,
+                timezone=settings.timezone,
+            ),
+            clock=now_local,
+            latitude=settings.ad_weather_latitude,
+            longitude=settings.ad_weather_longitude,
+            ttl_seconds=settings.ad_weather_cache_ttl_seconds,
+            default_temperature_c=settings.ad_weather_default_temp_c,
+            default_weather_label=settings.ad_weather_default_label,
+        )
+    return _ad_context_service
+
+
+def get_ad_embedder():
+    """intfloat/multilingual-e5-small 싱글톤 임베딩 래퍼."""
+    from src.infrastructure.ad.e5_embedder import E5Embedder
+
+    return E5Embedder.get_instance(settings.ad_embedding_model)
+
+
+@lru_cache(maxsize=1)
+def get_ad_store():
+    """ChromaDB 영구 광고 저장소 싱글톤."""
+    from src.infrastructure.ad.chroma_store import ChromaAdStore
+
+    return ChromaAdStore(
+        embedder=get_ad_embedder(),
+        persist_dir=settings.ad_chroma_dir,
+        collection_name=settings.ad_chroma_collection,
+    )
+
+
+def get_ad_llm():
+    """OPENAI_MODEL 환경변수가 주입된 OpenAI 광고 추천 LLM 어댑터 (키가 없으면 None)."""
+    if not settings.openai_api_key:
+        return None
+    from src.infrastructure.ad.openai_recommender import OpenAIAdRecommender
+
+    return OpenAIAdRecommender(
+        api_key=settings.openai_api_key,
+        model=settings.openai_model,
+        image_max_width=settings.ad_image_max_width,
+    )
+
+
+def preload_ad_embedder() -> None:
+    """서버 시작 시 임베딩 모델을 1회 선로딩한다."""
+    embedder = get_ad_embedder()
+    embedder.preload()
+
+
+def get_ad_recommendation_service():
+    """비동기·비차단 광고 추천 서비스 싱글톤."""
+    global _ad_sessions, _ad_recommendation_service
+    if _ad_recommendation_service is None:
+        from src.application.ad.recommendation_service import AdRecommendationService, AdSessionStore
+
+        if _ad_sessions is None:
+            _ad_sessions = AdSessionStore()
+
+        store = None
+        try:
+            store = get_ad_store()
+        except Exception:  # noqa: BLE001 - 저장소 초기화 실패 시에도 서버 동작은 유지
+            store = None
+
+        _ad_recommendation_service = AdRecommendationService(
+            context_service=get_ad_context_service(),
+            store=store,
+            llm=get_ad_llm(),
+            clock=now_local,
+            sessions=_ad_sessions,
+            analysis_timeout_seconds=settings.ad_analysis_timeout_seconds,
+            tts_timeout_seconds=settings.ad_tts_timeout_seconds,
+        )
+    return _ad_recommendation_service
