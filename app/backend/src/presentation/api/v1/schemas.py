@@ -75,6 +75,9 @@ class RobotTaskResponse(BaseModel):
     unit_price: float | None = Field(None, description="모의 주유 단가(원/L). 한국석유공사 전국 평균 판매가 (없으면 기본값)")
     stop: bool = Field(False, description="true면 화면 긴급 정지 중: /robo_shot/robot/stop 호출 후 PUT /robot/stop/{stop_id}/ack")
     stop_id: int | None = Field(None, description="정지 요청 id (stop=true 일 때)")
+    reset_id: int | None = Field(
+        None, description="해제된 정지: /robo_shot/robot/reset 후 PUT /robot/stop/{reset_id}/reset (그 전까지 start=false)"
+    )
 
 
 class FuelPriceResponse(BaseModel):
@@ -231,9 +234,11 @@ class RobotStopItem(BaseModel):
     requested_at: datetime
     acked_at: datetime | None
     released_at: datetime | None
+    reset_at: datetime | None = Field(None, description="해제 후 로봇 reset 확인 일시")
 
 
 class RobotStopResponse(BaseModel):
     success: bool
     message: str
     stop: RobotStopItem | None = None
+

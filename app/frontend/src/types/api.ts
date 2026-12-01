@@ -141,3 +141,4 @@ export interface RobotStop {
 export interface RobotStopResponse extends BaseResponse {
   stop: RobotStop | null;
 }
+

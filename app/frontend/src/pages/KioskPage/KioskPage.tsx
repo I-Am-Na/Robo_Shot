@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import {
+  AdPanel,
   DonePanel,
   EmergencyPanel,
   FaultPanel,
@@ -52,6 +53,8 @@ const ADMIN_CALLED_MESSAGE = '관리자에게 알렸습니다. 잠시 기다려 
 const ADMIN_ACK_MESSAGE = '관리자가 확인했습니다. 곧 도착합니다';
 const AUTO_RETRY = 2;
 const DEV = import.meta.env.DEV;
+/** 오른쪽에 광고 영역을 붙일 라인 (새 창으로 연 실제 고객 화면만. 대시보드 미리보기에는 없음) */
+const AD_LINES: LineNum[] = [1];
 
 /** 단계가 바뀔 때 한 번 말하는 안내 (주문 단계는 아래 takeOrder가 따로 처리) */
 const ANNOUNCE: Partial<Record<KioskStage, string>> = {
@@ -372,6 +375,7 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
       stageKey={STAGE_KEY[stage] ?? stage}
       danger={stage === 'emergency'}
       onFirstTouch={firstTouch}
+      aside={!embedded && AD_LINES.includes(lineNum) ? <AdPanel /> : undefined}
       header={<KioskHeader lineNum={lineNum} carNum={car?.car_num} stepper={stage === 'idle' ? null : stepper} />}
       footer={
         <KioskFooter

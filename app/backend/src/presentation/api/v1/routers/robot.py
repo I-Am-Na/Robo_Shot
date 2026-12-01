@@ -52,7 +52,7 @@ async def get_robot_task(use_case: GetRobotTaskUseCase = Depends(get_robot_task_
         return JSONResponse(status_code=500, content={"success": False, "message": str(exc), "start": False})
     return RobotTaskResponse(
         success=True,
-        message="stop" if task.stop else ("start" if task.start else "no task"),
+        message="stop" if task.stop else "reset" if task.reset_id else ("start" if task.start else "no task"),
         start=task.start,
         car_num=task.car_num,
         line_num=task.line_num,
@@ -61,6 +61,7 @@ async def get_robot_task(use_case: GetRobotTaskUseCase = Depends(get_robot_task_
         unit_price=task.unit_price,
         stop=task.stop,
         stop_id=task.stop_id,
+        reset_id=task.reset_id,
     )
 
 

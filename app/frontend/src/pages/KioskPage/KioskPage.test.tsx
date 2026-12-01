@@ -94,3 +94,27 @@ it('waiting car on this line sees queue screen', async () => {
   expect(screen.getByText('앞 차량 주유가 끝나면 바로 시작합니다')).toBeInTheDocument();
   expect(screen.getByText('1번 라인 차량을 주유하고 있습니다')).toBeInTheDocument();
 });
+
+it('shows the ad area only in the line 1 window, not in line 2 or the dashboard preview', async () => {
+  const { unmount } = render(
+    <MemoryRouter initialEntries={['/kiosk/1']}>
+      <Routes><Route path="/kiosk/:line" element={<KioskPage />} /></Routes>
+    </MemoryRouter>,
+  );
+  await tick();
+  expect(screen.getByRole('complementary', { name: '광고 영역' })).toBeInTheDocument();
+  unmount();
+
+  const second = render(
+    <MemoryRouter initialEntries={['/kiosk/2']}>
+      <Routes><Route path="/kiosk/:line" element={<KioskPage />} /></Routes>
+    </MemoryRouter>,
+  );
+  await tick();
+  expect(screen.queryByRole('complementary', { name: '광고 영역' })).not.toBeInTheDocument();
+  second.unmount();
+
+  render(<MemoryRouter><KioskPage line={1} embedded /></MemoryRouter>);
+  await tick();
+  expect(screen.queryByRole('complementary', { name: '광고 영역' })).not.toBeInTheDocument();
+});

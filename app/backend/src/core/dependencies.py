@@ -30,6 +30,7 @@ from src.application.dev.use_cases import ResetDataUseCase
 from src.application.robot_stop.use_cases import (
     AckStopUseCase,
     GetActiveStopUseCase,
+    MarkResetUseCase,
     ReleaseStopUseCase,
     RequestStopUseCase,
 )
@@ -134,6 +135,10 @@ def get_release_stop_use_case(session: AsyncSession = Depends(get_session)) -> R
     return ReleaseStopUseCase(SqlAlchemyUnitOfWork(session), clock=now_local)
 
 
+def get_mark_reset_use_case(session: AsyncSession = Depends(get_session)) -> MarkResetUseCase:
+    return MarkResetUseCase(SqlAlchemyUnitOfWork(session), clock=now_local)
+
+
 def get_active_stop_use_case(session: AsyncSession = Depends(get_session)) -> GetActiveStopUseCase:
     return GetActiveStopUseCase(SqlAlchemyUnitOfWork(session))
 
@@ -209,3 +214,4 @@ def get_voice_order_service(session: AsyncSession = Depends(get_session)) -> Voi
         fuel_prices=voice_fuel_prices(),
         server_tts=settings.voice_tts_provider == "openai",
     )
+

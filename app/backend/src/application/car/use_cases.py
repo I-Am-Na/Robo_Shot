@@ -250,6 +250,10 @@ class GetRobotTaskUseCase:
         if stop is not None:
             # 긴급 정지 중: 새 주유는 내주지 않고 정지만 알린다 (관리자 해제 전까지)
             return RobotTask(start=False, stop=True, stop_id=stop.id)
+        pending = await self._uow.robot_stops.find_reset_pending()
+        if pending is not None:
+            # 해제됐지만 로봇 reset 확인 전: 주유를 내주면 로봇이 STOPPED 로 거절해 차량이 실패 처리된다
+            return RobotTask(start=False, reset_id=pending.id)
         paid = await self._uow.cars.list_by_status(STATUS_PAID)
         if not paid:
             return RobotTask(start=False)

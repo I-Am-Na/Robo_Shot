@@ -74,7 +74,12 @@ class RobotActionModel(Base):
 
 
 class RobotStopModel(Base):
-    """화면 긴급 정지. 해제 전(requested·confirmed·failed)은 최대 1건."""
+    """화면 긴급 정지. 해제 전(requested·confirmed·failed)은 최대 1건.
+
+    MySQL에는 부분 고유 인덱스가 없어서 active_lock 으로 대신한다:
+    해제 전이면 1, 해제되면 NULL. UNIQUE 인덱스는 NULL 은 여러 개 허용하고 1 은 하나만 허용하므로,
+    동시에 두 요청이 들어와도 해제 전 정지는 DB가 1건으로 막는다.
+    """
 
     __tablename__ = "robot_stop"
 
@@ -88,10 +93,17 @@ class RobotStopModel(Base):
     requested_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, comment="정지 요청 일시")
     acked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="로봇 응답 일시")
     released_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="관리자 해제 일시")
+    reset_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="해제 후 로봇 reset 확인 일시")
+    active_lock: Mapped[int | None] = mapped_column(
+        SmallInteger, nullable=True, unique=True, comment="해제 전이면 1, 해제되면 NULL (해제 전 정지 최대 1건 보장)"
+    )
 
 
 class AlertModel(Base):
-    """관리자 호출. 라인마다 진행 중(open·acknowledged)은 1건."""
+    """관리자 호출. 라인마다 진행 중(open·acknowledged)은 1건.
+
+    active_lock: 진행 중이면 line_num, 끝나면 NULL. UNIQUE 라서 동시 요청이 와도 라인마다 1건으로 막힌다.
+    """
 
     __tablename__ = "alert"
 
@@ -106,3 +118,6 @@ class AlertModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, comment="호출 일시")
     acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="관리자 확인 일시")
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="처리 완료 일시")
+    active_lock: Mapped[int | None] = mapped_column(
+        SmallInteger, nullable=True, unique=True, comment="진행 중이면 line_num, 끝나면 NULL (라인마다 진행 중 1건 보장)"
+    )

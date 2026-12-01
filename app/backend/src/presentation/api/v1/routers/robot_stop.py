@@ -3,8 +3,10 @@
   POST /robot/stop               키오스크 [긴급 정지] (이미 정지 중이면 그 정지를 돌려줌, 관리자 호출도 함께)
   GET  /robot/stop               키오스크·대시보드: 해제 전 정지 (없으면 stop=null)
   PUT  /robot/stop/{id}/ack      로봇 server_bridge: /robo_shot/robot/stop 응답 보고
-  POST /robot/stop/release       대시보드 [정지 해제] → 브리지가 /robo_shot/robot/reset
-로봇은 GET /robot/task 의 stop=true 로 정지 요청을 받는다.
+  POST /robot/stop/release       대시보드 [정지 해제]
+  PUT  /robot/stop/{id}/reset    로봇 server_bridge: 해제 후 /robo_shot/robot/reset 완료 보고
+로봇은 GET /robot/task 의 stop=true 로 정지를, reset_id 로 해제 후 reset 할 일을 받는다
+(서버에 남으므로 브리지가 재시작돼도 이어서 한다).
 """
 
 import logging
@@ -15,6 +17,7 @@ from fastapi.responses import JSONResponse
 from src.application.robot_stop.use_cases import (
     AckStopUseCase,
     GetActiveStopUseCase,
+    MarkResetUseCase,
     ReleaseStopUseCase,
     RequestStopUseCase,
     RobotStopDetail,
@@ -22,10 +25,11 @@ from src.application.robot_stop.use_cases import (
 from src.core.dependencies import (
     get_ack_stop_use_case,
     get_active_stop_use_case,
+    get_mark_reset_use_case,
     get_release_stop_use_case,
     get_request_stop_use_case,
 )
-from src.domain.robot_stop.exceptions import RobotStopAlreadyReleased, RobotStopNotFoundError
+from src.domain.robot_stop.exceptions import RobotStopAlreadyReleased, RobotStopNotFoundError, RobotStopNotReleased
 from src.presentation.api.v1.schemas import RobotStopAckRequest, RobotStopItem, RobotStopRequest, RobotStopResponse
 
 logger = logging.getLogger(__name__)
@@ -77,4 +81,16 @@ async def release_stop(use_case: ReleaseStopUseCase = Depends(get_release_stop_u
     except RobotStopNotFoundError as exc:
         return _error(404, str(exc))
     logger.warning("긴급 정지 해제 #%s (관리자)", stop.id)
+    return _ok(stop)
+
+
+@router.put("/robot/stop/{stop_id}/reset", response_model=RobotStopResponse)
+async def mark_reset(stop_id: int, use_case: MarkResetUseCase = Depends(get_mark_reset_use_case)):
+    try:
+        stop = await use_case.execute(stop_id)
+    except RobotStopNotFoundError as exc:
+        return _error(404, str(exc))
+    except RobotStopNotReleased as exc:
+        return _error(409, str(exc))
+    logger.warning("로봇 reset 확인 #%s → 주유 다시 가능", stop_id)
     return _ok(stop)

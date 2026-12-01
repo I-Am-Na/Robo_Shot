@@ -4,6 +4,7 @@ from datetime import datetime
 from src.application.alert.dto import RaiseAlertInput
 from src.application.alert.use_cases import raise_alert
 from src.application.robot_action.dto import CreateRobotActionInput, RobotActionDetail, UpdateRobotActionInput
+from src.application.retry import retry_on_conflict
 from src.application.unit_of_work import UnitOfWork
 from src.domain.alert.entities import KIND_FAULT
 from src.domain.car.exceptions import CarNotFoundError
@@ -71,35 +72,35 @@ class UpdateRobotActionUseCase:
         self._clock = clock
 
     async def execute(self, action_id: int, data: UpdateRobotActionInput) -> RobotActionDetail:
-        try:
-            action = await self._uow.robot_actions.get(action_id)
-            if action is None:
-                raise RobotActionNotFoundError(action_id)
-            now = self._clock()
-            was_failed = action.status == FAILED
-            action.apply(
-                status=data.status,
-                now=now,
-                step=data.step,
-                step_index=data.step_index,
-                step_count=data.step_count,
-                message=data.message,
-                dispensed_amount=data.dispensed_amount,
-                dispensed_liters=data.dispensed_liters,
-            )
-            await self._uow.robot_actions.save(action)
-            if action.status == FAILED and not was_failed:
-                # 주유 실패: 관리자 호출을 자동으로 (같은 트랜잭션 → 기록과 알림이 함께 남거나 함께 안 남음)
-                await raise_alert(self._uow, now, RaiseAlertInput(
-                    kind=KIND_FAULT,
-                    line_num=action.line_num,
-                    car_num=action.car_num,
-                    message=_fault_message(action),
-                ))
-            await self._uow.commit()
-        except Exception:
-            await self._uow.rollback()
-            raise
+        # 실패 알림이 다른 호출과 동시에 만들어지면(경쟁) 되돌리고 다시 한다
+        return await retry_on_conflict(self._uow, lambda: self._update(action_id, data))
+
+    async def _update(self, action_id: int, data: UpdateRobotActionInput) -> RobotActionDetail:
+        action = await self._uow.robot_actions.get(action_id)
+        if action is None:
+            raise RobotActionNotFoundError(action_id)
+        now = self._clock()
+        was_failed = action.status == FAILED
+        action.apply(
+            status=data.status,
+            now=now,
+            step=data.step,
+            step_index=data.step_index,
+            step_count=data.step_count,
+            message=data.message,
+            dispensed_amount=data.dispensed_amount,
+            dispensed_liters=data.dispensed_liters,
+        )
+        await self._uow.robot_actions.save(action)
+        if action.status == FAILED and not was_failed:
+            # 주유 실패: 관리자 호출을 자동으로 (같은 트랜잭션 → 기록과 알림이 함께 남거나 함께 안 남음)
+            await raise_alert(self._uow, now, RaiseAlertInput(
+                kind=KIND_FAULT,
+                line_num=action.line_num,
+                car_num=action.car_num,
+                message=_fault_message(action),
+            ))
+        await self._uow.commit()
         return _detail(action)
 
 

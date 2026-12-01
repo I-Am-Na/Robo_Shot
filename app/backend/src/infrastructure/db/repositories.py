@@ -1,10 +1,13 @@
 from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domain.alert.entities import ACTIVE_STATUSES, Alert
+from src.domain.alert.exceptions import ActiveAlertExists
 from src.domain.alert.repositories import AlertRepository
 from src.domain.car.entities import Car
 from src.domain.robot_stop.entities import ACTIVE_STATUSES as STOP_ACTIVE_STATUSES, RobotStop
+from src.domain.robot_stop.exceptions import ActiveRobotStopExists
 from src.domain.robot_stop.repositories import RobotStopRepository
 from src.domain.car.repositories import CarRepository
 from src.domain.payment.entities import Payment
@@ -170,6 +173,10 @@ class SqlAlchemyRobotActionRepository(RobotActionRepository):
 _ALERT_FIELDS = ("kind", "line_num", "car_num", "message", "status", "created_at", "acknowledged_at", "resolved_at")
 
 
+def _alert_lock(alert: Alert) -> int | None:
+    return alert.line_num if alert.is_active else None
+
+
 def _to_alert(row: AlertModel) -> Alert:
     return Alert(id=row.id, **{f: getattr(row, f) for f in _ALERT_FIELDS})
 
@@ -179,20 +186,25 @@ class SqlAlchemyAlertRepository(AlertRepository):
         self._session = session
 
     async def add(self, alert: Alert) -> Alert:
-        row = AlertModel(**{f: getattr(alert, f) for f in _ALERT_FIELDS})
+        row = AlertModel(**{f: getattr(alert, f) for f in _ALERT_FIELDS}, active_lock=_alert_lock(alert))
         self._session.add(row)
-        await self._session.flush()
+        try:
+            await self._session.flush()
+        except IntegrityError as e:  # 같은 라인에 동시 요청이 먼저 진행 중 알림을 만들었다 (active_lock UNIQUE)
+            raise ActiveAlertExists() from e
         alert.id = row.id
         return alert
 
-    async def get(self, alert_id: int) -> Alert | None:
-        row = await self._session.get(AlertModel, alert_id)
+    async def get(self, alert_id: int, for_update: bool = False) -> Alert | None:
+        # 기본키로 한 행만 잠근다 (상태·라인 조건 잠금은 갭 잠금이 생겨 동시 생성과 교착될 수 있음)
+        row = await self._session.get(AlertModel, alert_id, with_for_update=for_update, populate_existing=for_update)
         return _to_alert(row) if row is not None else None
 
     async def save(self, alert: Alert) -> Alert:
         row = await self._session.get(AlertModel, alert.id)
         for f in _ALERT_FIELDS:
             setattr(row, f, getattr(alert, f))
+        row.active_lock = _alert_lock(alert)
         await self._session.flush()
         return alert
 
@@ -219,11 +231,15 @@ class SqlAlchemyAlertRepository(AlertRepository):
         return (await self._session.execute(delete(AlertModel))).rowcount
 
 
-_STOP_FIELDS = ("line_num", "car_num", "status", "message", "requested_at", "acked_at", "released_at")
+_STOP_FIELDS = ("line_num", "car_num", "status", "message", "requested_at", "acked_at", "released_at", "reset_at")
 
 
 def _to_stop(row: RobotStopModel) -> RobotStop:
     return RobotStop(id=row.id, **{f: getattr(row, f) for f in _STOP_FIELDS})
+
+
+def _active_lock(stop: RobotStop) -> int | None:
+    return 1 if stop.is_active else None
 
 
 class SqlAlchemyRobotStopRepository(RobotStopRepository):
@@ -231,22 +247,41 @@ class SqlAlchemyRobotStopRepository(RobotStopRepository):
         self._session = session
 
     async def add(self, stop: RobotStop) -> RobotStop:
-        row = RobotStopModel(**{f: getattr(stop, f) for f in _STOP_FIELDS})
+        row = RobotStopModel(**{f: getattr(stop, f) for f in _STOP_FIELDS}, active_lock=_active_lock(stop))
         self._session.add(row)
-        await self._session.flush()
+        try:
+            await self._session.flush()
+        except IntegrityError as e:  # 동시 요청이 먼저 해제 전 정지를 만들었다 (active_lock UNIQUE)
+            raise ActiveRobotStopExists() from e
         stop.id = row.id
         return stop
 
-    async def get(self, stop_id: int) -> RobotStop | None:
-        row = await self._session.get(RobotStopModel, stop_id)
+    async def get(self, stop_id: int, for_update: bool = False) -> RobotStop | None:
+        # 기본키로 한 행만 잠근다 (상태 조건 잠금은 갭 잠금이 생겨 동시 생성과 교착될 수 있음)
+        row = await self._session.get(RobotStopModel, stop_id, with_for_update=for_update, populate_existing=for_update)
         return _to_stop(row) if row is not None else None
 
     async def save(self, stop: RobotStop) -> RobotStop:
         row = await self._session.get(RobotStopModel, stop.id)
         for f in _STOP_FIELDS:
             setattr(row, f, getattr(stop, f))
+        row.active_lock = _active_lock(stop)
         await self._session.flush()
         return stop
+
+    async def find_reset_pending(self) -> RobotStop | None:
+        stmt = (
+            select(RobotStopModel)
+            .where(RobotStopModel.status == "released", RobotStopModel.reset_at.is_(None))
+            .order_by(RobotStopModel.id.desc())
+            .limit(1)
+        )
+        row = await self._session.scalar(stmt)
+        return _to_stop(row) if row is not None else None
+
+    async def list_active(self) -> list[RobotStop]:
+        stmt = select(RobotStopModel).where(RobotStopModel.status.in_(STOP_ACTIVE_STATUSES)).order_by(RobotStopModel.id)
+        return [_to_stop(row) for row in await self._session.scalars(stmt)]
 
     async def find_active(self) -> RobotStop | None:
         stmt = (

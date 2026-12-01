@@ -1,4 +1,6 @@
 import asyncio
+import copy
+import dataclasses
 from datetime import datetime, timedelta
 
 import pytest
@@ -7,9 +9,11 @@ from src.application.car.dto import VisitCarInput
 from src.application.car.use_cases import CompleteFuelingUseCase, LeaveCarUseCase, ListCarsUseCase, VisitCarUseCase
 from src.application.unit_of_work import UnitOfWork
 from src.domain.alert.entities import ACTIVE_STATUSES, Alert
+from src.domain.alert.exceptions import ActiveAlertExists
 from src.domain.alert.repositories import AlertRepository
 from src.domain.car.entities import Car
 from src.domain.robot_stop.entities import ACTIVE_STATUSES as STOP_ACTIVE, RobotStop
+from src.domain.robot_stop.exceptions import ActiveRobotStopExists
 from src.domain.robot_stop.repositories import RobotStopRepository
 from src.domain.car.exceptions import CarNotFoundError, CarNotReadyError
 from src.domain.car.repositories import CarRepository
@@ -86,7 +90,9 @@ class InMemoryRobotActionRepository(RobotActionRepository):
         return action
 
     async def get(self, action_id: int) -> RobotAction | None:
-        return self.items.get(action_id)
+        # DB 처럼 복사본을 준다: save 전 변경은 저장소에 남지 않는다 (rollback 후 다시 읽으면 원래 값)
+        a = self.items.get(action_id)
+        return dataclasses.replace(a) if a is not None else None
 
     async def save(self, action: RobotAction) -> RobotAction:
         self.items[action.id] = action
@@ -107,12 +113,18 @@ class InMemoryAlertRepository(AlertRepository):
         self.items: dict[int, Alert] = {}
 
     async def add(self, alert: Alert) -> Alert:
+        # DB 의 active_lock UNIQUE 와 같은 규칙: 라인마다 진행 중 알림은 1건만
+        if alert.status in ACTIVE_STATUSES and any(
+            a.line_num == alert.line_num and a.status in ACTIVE_STATUSES for a in self.items.values()
+        ):
+            raise ActiveAlertExists()
         alert.id = len(self.items) + 1
         self.items[alert.id] = alert
         return alert
 
-    async def get(self, alert_id: int) -> Alert | None:
-        return self.items.get(alert_id)
+    async def get(self, alert_id: int, for_update: bool = False) -> Alert | None:
+        a = self.items.get(alert_id)
+        return dataclasses.replace(a) if a is not None else None
 
     async def save(self, alert: Alert) -> Alert:
         self.items[alert.id] = alert
@@ -140,12 +152,23 @@ class InMemoryRobotStopRepository(RobotStopRepository):
         self.items: dict[int, RobotStop] = {}
 
     async def add(self, stop: RobotStop) -> RobotStop:
+        # DB 의 active_lock UNIQUE 와 같은 규칙: 해제 전 정지는 1건만
+        if stop.status in STOP_ACTIVE and any(s.status in STOP_ACTIVE for s in self.items.values()):
+            raise ActiveRobotStopExists()
         stop.id = len(self.items) + 1
         self.items[stop.id] = stop
         return stop
 
-    async def get(self, stop_id: int) -> RobotStop | None:
-        return self.items.get(stop_id)
+    async def get(self, stop_id: int, for_update: bool = False) -> RobotStop | None:
+        st = self.items.get(stop_id)
+        return dataclasses.replace(st) if st is not None else None
+
+    async def find_reset_pending(self) -> RobotStop | None:
+        rows = [s for s in self.items.values() if s.reset_pending]
+        return dataclasses.replace(max(rows, key=lambda s: s.id)) if rows else None
+
+    async def list_active(self) -> list[RobotStop]:
+        return sorted((s for s in self.items.values() if s.status in STOP_ACTIVE), key=lambda s: s.id)
 
     async def save(self, stop: RobotStop) -> RobotStop:
         self.items[stop.id] = stop
@@ -170,12 +193,16 @@ class FakeUnitOfWork(UnitOfWork):
         self.robot_stops = InMemoryRobotStopRepository()
         self.committed = False
         self.rolled_back = False
+        self._actions_at_commit: dict = {}
 
     async def commit(self) -> None:
         self.committed = True
+        # 로봇 실행 기록은 DB 트랜잭션처럼: 커밋 시점 상태를 기억했다가 rollback 하면 되돌린다
+        self._actions_at_commit = copy.deepcopy(self.robot_actions.items)
 
     async def rollback(self) -> None:
         self.rolled_back = True
+        self.robot_actions.items = copy.deepcopy(self._actions_at_commit)
 
 
 class Clock:

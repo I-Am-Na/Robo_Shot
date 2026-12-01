@@ -12,6 +12,7 @@ from src.application.alert.use_cases import (
     ResolveAlertUseCase,
 )
 from src.application.dev.use_cases import ResetDataUseCase
+from src.domain.alert.entities import Alert
 from src.domain.alert.exceptions import AlertNotFoundError, InvalidAlertTransition
 from tests.test_robot_action_use_case import T0, goal, setup, upd
 from tests.test_visit_car_use_case import Clock, FakeUnitOfWork
@@ -139,3 +140,50 @@ async def test_dev_reset_clears_alerts():
     await raise_uc.execute(RaiseAlertInput(kind="help", line_num=1))
     result = await ResetDataUseCase(uow).execute("status")
     assert result.alerts == 1 and uow.alerts.items == {}
+
+
+@pytest.mark.asyncio
+async def test_concurrent_call_that_loses_the_race_merges_into_existing_alert():
+    """두 요청이 동시에 '진행 중 없음'을 읽어도 라인마다 1건 (저장소 고유 제약) → 진 쪽은 그 알림을 갱신해 돌려받는다."""
+    uow, _, raise_uc, *_ = _ucs()
+    first = await raise_uc.execute(RaiseAlertInput(kind="help", line_num=2))
+
+    repo = uow.alerts
+    real_find = repo.find_active_by_line
+    calls = {"n": 0}
+
+    async def stale_find_once(line_num):
+        calls["n"] += 1
+        return None if calls["n"] == 1 else await real_find(line_num)
+
+    repo.find_active_by_line = stale_find_once
+    second = await raise_uc.execute(RaiseAlertInput(kind="emergency", line_num=2, car_num="22나2222"))
+
+    assert second.id == first.id
+    assert second.kind == "emergency"  # 다시 할 때 격상
+    assert len([a for a in repo.items.values() if a.line_num == 2]) == 1
+    assert uow.rolled_back
+
+
+@pytest.mark.asyncio
+async def test_robot_failure_alert_race_retries_whole_update():
+    """실패 알림이 동시에 만들어져 충돌해도 로봇 기록 갱신이 되돌려졌다가 다시 성공한다."""
+    uow, clock, create, update = setup()
+    action = await create.execute(goal())
+    repo = uow.alerts
+    real_find = repo.find_active_by_line
+    calls = {"n": 0}
+
+    async def stale_find_once(line_num):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            # 경쟁: 다른 세션이 같은 라인에 먼저 알림을 만들어 커밋한 상황
+            repo.items[99] = Alert(kind="help", line_num=1, created_at=T0, id=99)
+            return None
+        return await real_find(line_num)
+
+    repo.find_active_by_line = stale_find_once
+    result = await update.execute(action.id, upd("failed", message="MOTION_FAILED"))
+    assert result.status == "failed"
+    alerts = [a for a in repo.items.values() if a.line_num == 1]
+    assert len(alerts) == 1 and alerts[0].kind == "fault"

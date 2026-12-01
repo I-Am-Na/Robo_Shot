@@ -8,7 +8,8 @@ class AlertRepository(ABC):
     async def add(self, alert: Alert) -> Alert: ...
 
     @abstractmethod
-    async def get(self, alert_id: int) -> Alert | None: ...
+    async def get(self, alert_id: int, for_update: bool = False) -> Alert | None:
+        """for_update=True: 트랜잭션이 끝날 때까지 그 행을 잠근다 (읽고 고쳐 쓰는 동안 다른 요청이 못 끼어듦)."""
 
     @abstractmethod
     async def save(self, alert: Alert) -> Alert: ...
