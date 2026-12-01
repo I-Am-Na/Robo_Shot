@@ -94,14 +94,56 @@ class DoosanBackend:
         return True, "로봇 move_stop 응답 확인"
 
 
-def make_doosan_backend(node, home_joints: list[float]) -> DoosanBackend:
-    """TODO(로봇 담당): DoosanMotion 객체를 만들어 넘긴다.
+def make_doosan_backend(node, home_joints: list[float], robot_id: str = "dsr01",
+                        robot_model: str = "m0609") -> DoosanBackend:
+    """DoosanMotion(robot_motion.py)을 만들어 DoosanBackend 로 감싼다.
 
-    담당자 코드의 robot_session()은 rclpy.init()을 직접 하므로 이 노드 안에서는 쓸 수 없다.
-    DR_init.__dsr__node 에 '별도 노드'를 지정하고 DSR_ROBOT2 함수로 DoosanMotion(...)을 만든 뒤
-    DoosanBackend(motion, home_joints) 를 돌려주면 된다.
+    robot_motion.robot_session()은 rclpy.init()/shutdown()을 직접 하므로 이 노드 안에서는 쓰지 않고
+    같은 내용을 여기서 만든다.
+
+    - DSR_ROBOT2 함수는 DR_init.__dsr__node 를 직접 spin 하므로, fuel_motion_server 의 executor 에
+      넣지 않는 별도 노드(dsr_node)를 쓴다.
+    - stop_motion()은 DoosanMotion.node 를 spin 한다. 동작(movel+mwait)이 dsr_node 를 spin 하는 중에도
+      정지할 수 있도록 정지 전용 노드(stop_node)를 따로 넘긴다. (DoosanMotion.node 는 stop_motion 에서만 쓰인다)
     """
-    raise NotImplementedError(
-        "backend:=doosan 연결이 아직 없습니다. robo_shot_bridge/motion_backends.py 의 "
-        "make_doosan_backend()에서 DoosanMotion 을 만들어 주세요. 지금은 backend:=sim 으로 실행하세요."
+    import rclpy
+    import DR_init
+
+    dsr_node = rclpy.create_node("robo_shot_dsr", namespace=robot_id)
+    stop_node = rclpy.create_node("robo_shot_dsr_stop", namespace=robot_id)
+    DR_init.__dsr__id = robot_id
+    DR_init.__dsr__model = robot_model
+    DR_init.__dsr__node = dsr_node
+
+    from DSR_ROBOT2 import (  # DR_init 설정 뒤에 import 해야 한다
+        DR_BASE,
+        DR_MV_MOD_REL,
+        DR_TOOL,
+        OFF,
+        ON,
+        ROBOT_MODE_AUTONOMOUS,
+        ROBOT_MODE_MANUAL,
+        amovec,
+        amovel,
+        check_motion,
+        get_current_posj,
+        get_current_posx,
+        get_robot_mode,
+        movec,
+        movej,
+        movel,
+        mwait,
+        set_digital_output,
+        set_robot_mode,
+        wait,
     )
+
+    from robo_shot_bridge.robot_motion import DoosanMotion
+
+    motion = DoosanMotion(
+        get_current_posj, get_current_posx, movej, movel, movec, amovel, amovec, check_motion, mwait,
+        set_digital_output, wait, ON, OFF, DR_BASE, DR_TOOL, set_robot_mode, ROBOT_MODE_MANUAL,
+        ROBOT_MODE_AUTONOMOUS, DR_MV_MOD_REL, get_robot_mode, stop_node,
+    )
+    node.get_logger().info(f"두산 로봇 연결: {robot_id}/{robot_model}")
+    return DoosanBackend(motion, home_joints)
