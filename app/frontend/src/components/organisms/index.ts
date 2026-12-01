@@ -1,3 +1,4 @@
+export * from './AlertBoard';
 export * from './CarEntrySimulator';
 export * from './CarStatusTable';
 export * from './FuelLineCard';
@@ -8,5 +9,6 @@ export * from './KioskPanels';
 export * from './KioskStepper';
 export * from './LineOverview';
 export * from './RobotScene';
+export * from './RobotStopBanner';
 export * from './SettingsMenu';
 export * from './VoiceOrderPanel';

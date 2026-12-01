@@ -43,6 +43,7 @@ async def get_robot_task(use_case: GetRobotTaskUseCase = Depends(get_robot_task_
     결제가 끝난(paid) 차량이 있으면 start=true와 차량 정보를 준다.
     로봇은 주유를 마치면 PUT /car/{car_num}/complete 를 호출한다.
     완료 전까지는 같은 차량이 계속 내려오므로, 로봇은 이미 주유 중인 car_num이면 무시한다.
+    긴급 정지 중이면 stop=true, stop_id 를 주고 start=false (주유 중이어도 매번 확인해야 한다).
     """
     try:
         task = await use_case.execute()
@@ -51,13 +52,15 @@ async def get_robot_task(use_case: GetRobotTaskUseCase = Depends(get_robot_task_
         return JSONResponse(status_code=500, content={"success": False, "message": str(exc), "start": False})
     return RobotTaskResponse(
         success=True,
-        message="start" if task.start else "no task",
+        message="stop" if task.stop else ("start" if task.start else "no task"),
         start=task.start,
         car_num=task.car_num,
         line_num=task.line_num,
         fuel_type=task.fuel_type.value if task.fuel_type else None,
         amount=task.amount,
         unit_price=task.unit_price,
+        stop=task.stop,
+        stop_id=task.stop_id,
     )
 
 

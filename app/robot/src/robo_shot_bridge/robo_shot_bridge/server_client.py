@@ -17,6 +17,8 @@ class RobotTask:
     fuel_type: str | None = None
     amount: int | None = None
     unit_price: float | None = None  # 모의 주유 단가(원/L). 서버 설정값
+    stop: bool = False  # 화면 긴급 정지 중 (start 는 false)
+    stop_id: int | None = None
 
 
 class ServerError(Exception):
@@ -57,12 +59,18 @@ class ServerClient:
             fuel_type=body.get("fuel_type"),
             amount=body.get("amount"),
             unit_price=body.get("unit_price"),
+            stop=bool(body.get("stop")),
+            stop_id=body.get("stop_id"),
         )
 
     def complete(self, car_num: str) -> str | None:
         """주유 완료 보고. 이어서 ready가 된 다음 차량번호를 돌려준다."""
         body = self._request("PUT", f"/car/{urllib.parse.quote(car_num)}/complete")
         return body.get("next_car_num")
+
+    def ack_stop(self, stop_id: int, stopped: bool, message: str | None) -> None:
+        """긴급 정지 결과 보고: /robo_shot/robot/stop 서비스의 success·message 그대로."""
+        self._request("PUT", f"/robot/stop/{int(stop_id)}/ack", {"stopped": stopped, "message": (message or "")[:255]})
 
     # --- 로봇 실행 기록 (robot_action) ---
 

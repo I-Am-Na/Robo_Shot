@@ -6,9 +6,15 @@ import { ScenePanel } from './ScenePanel';
 export interface EmergencyPanelProps {
   robotStep: number | null;
   amount: number | null;
-  /** 로봇이 멈춤을 실제로 응답했는지. 아직 정지 장치와 연결되지 않아 지금은 항상 false */
+  /** 로봇이 정지 서비스에 success=true 로 응답했는지 (서버 robot_stop.status=confirmed) */
   stopConfirmed: boolean;
+  /** 정지를 확인하지 못함: 서버에 못 보냈거나 로봇이 정지 실패를 응답 → 현장 비상 정지 안내 */
+  stopFailed?: boolean;
+  /** 로봇의 정지 응답 메시지 */
+  stopMessage?: string | null;
   onCallAdmin?: () => void;
+  /** 관리자 호출 상태: none(아직) | open(알림 감) | acknowledged(관리자 확인) */
+  adminStatus?: 'none' | 'open' | 'acknowledged';
   /** 개발 모드: 정지 상태 해제 */
   onRelease?: () => void;
 }
@@ -23,13 +29,28 @@ function nozzleText(robotStep: number | null): string {
 }
 
 /** 긴급 정지 (빨강). 로봇 응답이 없으면 '멈췄다'고 쓰지 않는다. */
-export function EmergencyPanel({ robotStep, amount, stopConfirmed, onCallAdmin, onRelease }: EmergencyPanelProps) {
+const ADMIN_LABEL = {
+  none: '관리자 호출',
+  open: '관리자에게 알렸습니다 · 잠시 기다려 주세요',
+  acknowledged: '관리자가 확인했습니다 · 곧 도착합니다',
+} as const;
+
+export function EmergencyPanel({
+  robotStep,
+  amount,
+  stopConfirmed,
+  stopFailed = false,
+  stopMessage = null,
+  onCallAdmin,
+  adminStatus = 'none',
+  onRelease,
+}: EmergencyPanelProps) {
   return (
     <>
       <ScenePanel
         label="정지한 위치"
         scene={<RobotScene pose={poseFor(robotStep)} carPresent door={doorFor(robotStep, false)} tone="stop" label="로봇 팔이 멈춘 위치" />}
-        title={stopConfirmed ? '로봇이 멈췄습니다' : '로봇의 정지 응답을 기다리고 있습니다'}
+        title={stopConfirmed ? '로봇이 멈췄습니다' : stopFailed ? '로봇 정지를 확인하지 못했습니다' : '로봇의 정지 응답을 기다리고 있습니다'}
         text={`${nozzleText(robotStep)}${amount ? ` 결제 금액 ${amount.toLocaleString('ko-KR')}원.` : ''}`}
         tone="danger"
       />
@@ -42,8 +63,14 @@ export function EmergencyPanel({ robotStep, amount, stopConfirmed, onCallAdmin, 
           </svg>
           긴급 정지
         </p>
-        <h1 className={styles.title}>{stopConfirmed ? '로봇이 동작을 멈췄습니다.' : '정지를 요청했습니다.'}</h1>
-        <p className={styles.lead}>다시 시작하려면 관리자 확인이 필요합니다.</p>
+        <h1 className={styles.title}>
+          {stopConfirmed ? '로봇이 동작을 멈췄습니다.' : stopFailed ? '현장의 비상 정지 버튼을 누르세요.' : '정지를 요청했습니다.'}
+        </h1>
+        <p className={styles.lead}>
+          {stopFailed
+            ? `화면 정지가 로봇에 확인되지 않았습니다${stopMessage ? ` (${stopMessage})` : ''}.`
+            : '다시 시작하려면 관리자 확인이 필요합니다.'}
+        </p>
 
         <ul className={styles.list} style={{ marginTop: 32 }}>
           {DONTS.map((t) => (
@@ -59,8 +86,15 @@ export function EmergencyPanel({ robotStep, amount, stopConfirmed, onCallAdmin, 
 
         <div className={styles.grow} />
 
-        <button type="button" className={styles.primary} style={{ width: '100%' }} onClick={onCallAdmin}>
-          관리자 호출
+        <button
+          type="button"
+          className={styles.primary}
+          style={{ width: '100%' }}
+          onClick={onCallAdmin}
+          aria-live="polite"
+          disabled={adminStatus === 'acknowledged'}
+        >
+          {ADMIN_LABEL[adminStatus]}
         </button>
         {onRelease && (
           <button type="button" className={styles.devBtn} onClick={onRelease}>

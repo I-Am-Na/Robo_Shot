@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Text } from '@/components/atoms';
-import { CarEntrySimulator, CarStatusTable, SettingsMenu, VoiceOrderPanel } from '@/components/organisms';
+import { AlertBoard, CarEntrySimulator, RobotStopBanner, CarStatusTable, SettingsMenu, VoiceOrderPanel } from '@/components/organisms';
+import { useAlertChime } from '@/hooks/useAlertChime';
 import { usePolling } from '@/hooks/usePolling';
 import { useReadyAnnouncement } from '@/hooks/useReadyAnnouncement';
 import {
@@ -13,12 +14,17 @@ import {
   unlockSpeech,
 } from '@/services/speech';
 import { isRecognitionSupported } from '@/services/speechRecognition';
+import { acknowledgeAlert, listActiveAlerts, resolveAlert } from '@/services/alertService';
+import { getActiveStop, releaseStop } from '@/services/robotStopService';
+import type { Alert, RobotStop } from '@/types/api';
 import { useCarStore } from '@/stores/useCarStore';
 import { REASK_DELAY_MS, useOrderStore, wait, type OrderPhase } from '@/stores/useOrderStore';
 import { KioskPage } from '@/pages/KioskPage';
 import styles from './DashboardPage.module.css';
 
 const POLL_INTERVAL_MS = 3000;
+/** 관리자 호출은 차량 목록보다 자주 확인한다 */
+const ALERT_POLL_MS = 2000;
 /** 테스트 패널·직접 입력 칸은 개발 서버(npm run dev)에서만 보인다. */
 const DEV_TOOLS = import.meta.env.DEV;
 /** 알아듣지 못했을 때 자동으로 다시 묻는 횟수 */
@@ -32,6 +38,53 @@ export function DashboardPage() {
   } = useCarStore();
   const visibleCars = hideDone ? cars.filter((c) => c.status !== 'done') : cars;
   usePolling(fetchCars, POLL_INTERVAL_MS);
+
+  // ---- 관리자 호출 (도움 요청·긴급 호출·로봇 실패) ----
+  const [alerts, setAlerts] = useState<Alert[] | null>(null);
+  const [alertNow, setAlertNow] = useState(() => Date.now());
+  const [alertBusy, setAlertBusy] = useState<number | null>(null);
+  const pollAlerts = useCallback(() => {
+    listActiveAlerts()
+      .then((list) => {
+        setAlerts(list);
+        setAlertNow(Date.now());
+      })
+      .catch(() => undefined);
+  }, []);
+  usePolling(pollAlerts, ALERT_POLL_MS);
+  useAlertChime(alerts);
+
+  // ---- 화면 긴급 정지 ----
+  const [robotStop, setRobotStop] = useState<RobotStop | null>(null);
+  const [releasing, setReleasing] = useState(false);
+  const pollStop = useCallback(() => {
+    getActiveStop()
+      .then(setRobotStop)
+      .catch(() => undefined);
+  }, []);
+  usePolling(pollStop, ALERT_POLL_MS);
+  const release = async () => {
+    setReleasing(true);
+    try {
+      await releaseStop();
+    } catch {
+      // 이미 해제됨 등: 다음 조회에서 맞춰진다
+    } finally {
+      setReleasing(false);
+      pollStop();
+    }
+  };
+  const changeAlert = async (id: number, change: (id: number) => Promise<unknown>) => {
+    setAlertBusy(id);
+    try {
+      await change(id);
+    } catch {
+      // 다른 관리자가 먼저 처리한 경우 등: 다음 조회에서 최신 상태로 맞춰진다
+    } finally {
+      setAlertBusy(null);
+      pollAlerts();
+    }
+  };
 
   const order = useOrderStore();
   const readyCar = cars.find((c) => c.status === 'ready') ?? null;
@@ -95,6 +148,14 @@ export function DashboardPage() {
 
   return (
     <section className={styles.page}>
+      <RobotStopBanner stop={robotStop} releasing={releasing} onRelease={() => void release()} />
+      <AlertBoard
+        alerts={alerts ?? []}
+        now={alertNow}
+        busyId={alertBusy}
+        onAcknowledge={(id) => void changeAlert(id, acknowledgeAlert)}
+        onResolve={(id) => void changeAlert(id, resolveAlert)}
+      />
       <section className={styles.kiosks} aria-label="고객 화면">
         {([1, 2] as const).map((n) => (
           <div key={n} className={styles.kiosk}>

@@ -1,13 +1,17 @@
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.domain.alert.entities import ACTIVE_STATUSES, Alert
+from src.domain.alert.repositories import AlertRepository
 from src.domain.car.entities import Car
+from src.domain.robot_stop.entities import ACTIVE_STATUSES as STOP_ACTIVE_STATUSES, RobotStop
+from src.domain.robot_stop.repositories import RobotStopRepository
 from src.domain.car.repositories import CarRepository
 from src.domain.payment.entities import Payment
 from src.domain.payment.repositories import PaymentRepository
 from src.domain.robot_action.entities import RobotAction
 from src.domain.robot_action.repositories import RobotActionRepository
-from src.infrastructure.db.models import CarModel, PaymentModel, RobotActionModel
+from src.infrastructure.db.models import AlertModel, CarModel, PaymentModel, RobotActionModel, RobotStopModel
 
 
 def _to_entity(row: CarModel) -> Car:
@@ -161,3 +165,98 @@ class SqlAlchemyRobotActionRepository(RobotActionRepository):
             stmt = stmt.where(RobotActionModel.car_num == car_num)
         rows = await self._session.scalars(stmt.order_by(RobotActionModel.id.desc()).limit(limit))
         return [_to_action(row) for row in rows]
+
+
+_ALERT_FIELDS = ("kind", "line_num", "car_num", "message", "status", "created_at", "acknowledged_at", "resolved_at")
+
+
+def _to_alert(row: AlertModel) -> Alert:
+    return Alert(id=row.id, **{f: getattr(row, f) for f in _ALERT_FIELDS})
+
+
+class SqlAlchemyAlertRepository(AlertRepository):
+    def __init__(self, session: AsyncSession):
+        self._session = session
+
+    async def add(self, alert: Alert) -> Alert:
+        row = AlertModel(**{f: getattr(alert, f) for f in _ALERT_FIELDS})
+        self._session.add(row)
+        await self._session.flush()
+        alert.id = row.id
+        return alert
+
+    async def get(self, alert_id: int) -> Alert | None:
+        row = await self._session.get(AlertModel, alert_id)
+        return _to_alert(row) if row is not None else None
+
+    async def save(self, alert: Alert) -> Alert:
+        row = await self._session.get(AlertModel, alert.id)
+        for f in _ALERT_FIELDS:
+            setattr(row, f, getattr(alert, f))
+        await self._session.flush()
+        return alert
+
+    async def find_active_by_line(self, line_num: int) -> Alert | None:
+        stmt = (
+            select(AlertModel)
+            .where(AlertModel.line_num == line_num, AlertModel.status.in_(ACTIVE_STATUSES))
+            .order_by(AlertModel.id.desc())
+            .limit(1)
+        )
+        row = await self._session.scalar(stmt)
+        return _to_alert(row) if row is not None else None
+
+    async def list(self, active_only: bool, line_num: int | None, limit: int) -> list[Alert]:
+        stmt = select(AlertModel)
+        if active_only:
+            stmt = stmt.where(AlertModel.status.in_(ACTIVE_STATUSES))
+        if line_num is not None:
+            stmt = stmt.where(AlertModel.line_num == line_num)
+        rows = await self._session.scalars(stmt.order_by(AlertModel.id.desc()).limit(limit))
+        return [_to_alert(row) for row in rows]
+
+    async def delete_all(self) -> int:
+        return (await self._session.execute(delete(AlertModel))).rowcount
+
+
+_STOP_FIELDS = ("line_num", "car_num", "status", "message", "requested_at", "acked_at", "released_at")
+
+
+def _to_stop(row: RobotStopModel) -> RobotStop:
+    return RobotStop(id=row.id, **{f: getattr(row, f) for f in _STOP_FIELDS})
+
+
+class SqlAlchemyRobotStopRepository(RobotStopRepository):
+    def __init__(self, session: AsyncSession):
+        self._session = session
+
+    async def add(self, stop: RobotStop) -> RobotStop:
+        row = RobotStopModel(**{f: getattr(stop, f) for f in _STOP_FIELDS})
+        self._session.add(row)
+        await self._session.flush()
+        stop.id = row.id
+        return stop
+
+    async def get(self, stop_id: int) -> RobotStop | None:
+        row = await self._session.get(RobotStopModel, stop_id)
+        return _to_stop(row) if row is not None else None
+
+    async def save(self, stop: RobotStop) -> RobotStop:
+        row = await self._session.get(RobotStopModel, stop.id)
+        for f in _STOP_FIELDS:
+            setattr(row, f, getattr(stop, f))
+        await self._session.flush()
+        return stop
+
+    async def find_active(self) -> RobotStop | None:
+        stmt = (
+            select(RobotStopModel)
+            .where(RobotStopModel.status.in_(STOP_ACTIVE_STATUSES))
+            .order_by(RobotStopModel.id.desc())
+            .limit(1)
+        )
+        row = await self._session.scalar(stmt)
+        return _to_stop(row) if row is not None else None
+
+    async def delete_all(self) -> int:
+        return (await self._session.execute(delete(RobotStopModel))).rowcount

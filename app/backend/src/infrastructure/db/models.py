@@ -71,3 +71,38 @@ class RobotActionModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, comment="goal 전송 일시")
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="로봇 수락(주유 시작) 일시")
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="종료 일시")
+
+
+class RobotStopModel(Base):
+    """화면 긴급 정지. 해제 전(requested·confirmed·failed)은 최대 1건."""
+
+    __tablename__ = "robot_stop"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    line_num: Mapped[int] = mapped_column(SmallInteger, nullable=False, comment="요청한 라인(1 또는 2)")
+    car_num: Mapped[str | None] = mapped_column(String(20), nullable=True, comment="그때 차량번호")
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, index=True, comment="requested | confirmed | failed | released"
+    )
+    message: Mapped[str | None] = mapped_column(String(255), nullable=True, comment="로봇 정지 응답 메시지")
+    requested_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, comment="정지 요청 일시")
+    acked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="로봇 응답 일시")
+    released_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="관리자 해제 일시")
+
+
+class AlertModel(Base):
+    """관리자 호출. 라인마다 진행 중(open·acknowledged)은 1건."""
+
+    __tablename__ = "alert"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False, comment="help | emergency | fault")
+    line_num: Mapped[int] = mapped_column(SmallInteger, nullable=False, index=True, comment="라인(1 또는 2)")
+    car_num: Mapped[str | None] = mapped_column(String(20), nullable=True, comment="차량번호 (없으면 NULL)")
+    message: Mapped[str | None] = mapped_column(String(255), nullable=True, comment="실패 이유 등")
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, index=True, comment="open | acknowledged | resolved"
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, comment="호출 일시")
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="관리자 확인 일시")
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="처리 완료 일시")

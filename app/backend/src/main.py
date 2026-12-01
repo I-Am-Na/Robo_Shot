@@ -12,7 +12,7 @@ from src.core.dependencies import fuel_prices
 from src.infrastructure.db.migrations import add_missing_columns
 from src.infrastructure.db.models import Base
 from src.infrastructure.db.session import engine
-from src.presentation.api.v1.routers import car, dev, fuel_price, robot, voice
+from src.presentation.api.v1.routers import alert, car, dev, fuel_price, robot, robot_stop, voice
 
 
 @asynccontextmanager
@@ -47,3 +47,5 @@ app.include_router(robot.router)
 app.include_router(dev.router)
 app.include_router(voice.router)
 app.include_router(fuel_price.router)
+app.include_router(alert.router)
+app.include_router(robot_stop.router)

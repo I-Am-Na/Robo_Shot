@@ -69,3 +69,58 @@ def result_amounts(success: bool, dispensed_amount: float, dispensed_liters: flo
     if liters > 0:
         out["dispensed_liters"] = liters
     return out
+
+
+class StopControl:
+    """화면 긴급 정지를 로봇에 전달하는 순수 로직 (ROS 의존 없음, 단위 테스트 대상).
+
+    - 서버 polling 에 stop=true 가 오면 /robo_shot/robot/stop 을 부른다 (같은 stop_id 는 성공할 때까지만).
+      실패하면 retry_s 뒤 다시 부른다 (서버에는 그때마다 결과를 보고).
+    - 관리자가 해제해서 stop=false 가 되면, 우리가 한 번이라도 정지를 보냈을 때만 /robo_shot/robot/reset 을 부른다.
+      reset 이 거절되면(동작이 아직 안 끝남 등) 다음 polling 에서 다시 부른다.
+    - 서비스 호출이 진행 중이면 새로 부르지 않는다.
+    """
+
+    def __init__(self, retry_s: float = 3.0) -> None:
+        self.retry_s = retry_s
+        self.confirmed_id: int | None = None  # 로봇이 멈췄다고 답한 stop_id
+        self.robot_stopped = False  # 정지를 보낸 적이 있어 해제 때 reset 이 필요함
+        self.in_flight = False
+        self._last_fail_at: float | None = None
+        self._last_fail_id: int | None = None
+
+    @property
+    def holding(self) -> bool:
+        """정지 상태: 새 주유를 시작하지 않는다."""
+        return self.robot_stopped or self.in_flight
+
+    def next_call(self, stop: bool, stop_id: int | None, now: float) -> str | None:
+        """이번 polling 에서 부를 서비스: 'stop' | 'reset' | None."""
+        if self.in_flight:
+            return None
+        if stop:
+            if stop_id is None or stop_id == self.confirmed_id:
+                return None
+            if self._last_fail_id == stop_id and self._last_fail_at is not None and now - self._last_fail_at < self.retry_s:
+                return None
+            return "stop"
+        if self.robot_stopped:
+            return "reset"
+        return None
+
+    def on_call_sent(self) -> None:
+        self.in_flight = True
+
+    def on_stop_result(self, stop_id: int, success: bool, now: float) -> None:
+        self.in_flight = False
+        self.robot_stopped = True  # 성공·실패 상관없이 정지를 보냈으므로 해제 때 reset 한다
+        if success:
+            self.confirmed_id = stop_id
+            self._last_fail_id = self._last_fail_at = None
+        else:
+            self._last_fail_id, self._last_fail_at = stop_id, now
+
+    def on_reset_result(self, success: bool) -> None:
+        self.in_flight = False
+        if success:
+            self.robot_stopped = False

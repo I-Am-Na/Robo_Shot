@@ -99,6 +99,8 @@ ready/waiting ──이탈──▶ left
 | `car` | 차량 1대당 1행 | car_num, is_line, line_num, fuel_type, status, updated_at, status_updated_at |
 | `payment` | 방문기록 (대기열에 들어갈 때 1건) | car_num, paid_at, amount(결제 시) |
 | `robot_action` | 로봇 주유 1건의 실행 기록 | car_num, status, step, step_index/step_count, dispensed_amount, dispensed_liters, message, 시각들 |
+| `robot_stop` | 화면 긴급 정지 (해제 전 최대 1건) | line_num, car_num, status(requested·confirmed·failed·released), message, 시각들 |
+| `alert` | 관리자 호출 (라인마다 진행 중 1건) | kind(help·emergency·fault), line_num, car_num, message, status(open·acknowledged·resolved), 시각들 |
 
 - 테이블은 서버 시작 시 자동 생성되고, 나중에 추가된 열은 시작할 때 자동으로 추가합니다 (`infrastructure/db/migrations.py`, Alembic 도입 전 임시).
 
@@ -121,6 +123,13 @@ ready/waiting ──이탈──▶ left
 | `GET /voice/status` | 키오스크 | AI 음성 주문 사용 가능 여부와 듣기·읽기 방식 |
 | `POST /voice/session/start·turn·reset` | 키오스크 | AI 에이전트 대화 (첫 안내 / 발화 1번 / 다시 시작) |
 | `POST /voice/tts` | 키오스크 | 안내 문구 서버 음성 (tts=openai 일 때) |
+| `POST /alerts` | 키오스크 | 관리자 호출 (`help` 도움 요청 · `emergency` 긴급 정지 화면). 같은 라인에 진행 중이면 그 알림을 갱신·격상 |
+| `GET /alerts` | 대시보드·키오스크 | 알림 목록 (`active=true` 처리 안 된 것, `line_num` 라인별) |
+| `PUT /alerts/{id}/ack · /resolve` | 대시보드 | 관리자 확인 · 처리 완료 |
+| `POST /robot/stop` | 키오스크 | 화면 긴급 정지 요청 (관리자 긴급 호출도 함께). 로봇은 `GET /robot/task`의 `stop=true`로 받음 |
+| `PUT /robot/stop/{id}/ack` | server_bridge | `/robo_shot/robot/stop` 응답 보고 → `confirmed`(멈춤 확인) · `failed` |
+| `GET /robot/stop` · `POST /robot/stop/release` | 키오스크·대시보드 | 정지 상태 조회 · 관리자 해제 (→ 브리지가 `/robo_shot/robot/reset`) |
+| `GET /fuel-prices` | 키오스크 | 실시간 유가 (한국석유공사 전국 평균, 1시간마다 갱신) |
 | `POST /dev/reset` | 대시보드(개발) | 테스트 데이터 초기화 (`ENABLE_DEV_TOOLS=false`면 막힘) |
 
 API 문서: 서버 실행 후 `http://<서버>:8000/docs`

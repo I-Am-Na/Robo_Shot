@@ -10,16 +10,25 @@ export interface KioskFooterProps {
   emergency?: boolean;
   /** 왼쪽 끝에 크게 보여줄 것 (실시간 유가 가격판) */
   board?: ReactNode;
+  /** 관리자 호출 상태 안내. 있으면 작은 안내 문구 대신 눈에 띄게 보여준다 */
+  notice?: { tone: 'wait' | 'ok'; text: string } | null;
 }
 
 const STOP_NOTE = '화면의 긴급 정지는 로봇에 정지를 요청합니다. 현장의 비상 정지 장치를 대신하지 않습니다.';
 
 /** 하단: 실시간 유가 · 안내 · 도움 요청 · 긴급 정지. 모든 정상 화면에서 같은 자리. */
-export function KioskFooter({ voiceReady, onHelp, onEmergency, emergency, board }: KioskFooterProps) {
+export function KioskFooter({ voiceReady, onHelp, onEmergency, emergency, board, notice = null }: KioskFooterProps) {
   return (
     <footer className={styles.footer}>
       {board}
-      <span className={styles.note}>{voiceReady || emergency ? STOP_NOTE : '화면을 한 번 누르면 음성 안내가 켜집니다.'}</span>
+      {notice ? (
+        <span className={`${styles.notice} ${notice.tone === 'ok' ? styles.noticeOk : ''}`} role="status" aria-live="polite">
+          <span className={styles.noticeDot} aria-hidden="true" />
+          {notice.text}
+        </span>
+      ) : (
+        <span className={styles.note}>{voiceReady || emergency ? STOP_NOTE : '화면을 한 번 누르면 음성 안내가 켜집니다.'}</span>
+      )}
       {!emergency && (
         <div className={styles.actions}>
           <button type="button" className={styles.help} onClick={onHelp}>

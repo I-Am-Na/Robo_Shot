@@ -35,7 +35,7 @@ class FakeServer(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         body = self._body()
-        if self.path.startswith("/robot/actions/"):
+        if self.path.startswith("/robot/actions/") or self.path.startswith("/robot/stop/"):
             FakeServer.calls.append(("PUT", unquote(self.path), body))
             self._send(200, {"success": True, "message": "updated"})
             return
@@ -94,3 +94,15 @@ def test_create_and_update_action(client):
 
     client.update_action(7, "failed", message="gripper error")
     assert FakeServer.calls[-1] == ("PUT", "/robot/actions/7", {"status": "failed", "message": "gripper error"})
+
+
+def test_get_task_with_stop_and_ack(client):
+    FakeServer.task = {"success": True, "message": "stop", "start": False, "stop": True, "stop_id": 5}
+    try:
+        task = client.get_task()
+        assert (task.start, task.stop, task.stop_id) == (False, True, 5)
+        client.ack_stop(5, True, "로봇 move_stop 응답 확인")
+        assert FakeServer.calls[-1] == ("PUT", "/robot/stop/5/ack", {"stopped": True, "message": "로봇 move_stop 응답 확인"})
+    finally:
+        FakeServer.task = {"success": True, "message": "start", "start": True, "car_num": "11가1111",
+                           "line_num": 1, "fuel_type": "휘발유", "amount": 50000}

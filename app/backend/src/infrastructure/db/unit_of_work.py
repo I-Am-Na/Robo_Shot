@@ -2,6 +2,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.unit_of_work import UnitOfWork
 from src.infrastructure.db.repositories import (
+    SqlAlchemyAlertRepository,
+    SqlAlchemyRobotStopRepository,
     SqlAlchemyCarRepository,
     SqlAlchemyPaymentRepository,
     SqlAlchemyRobotActionRepository,
@@ -14,6 +16,8 @@ class SqlAlchemyUnitOfWork(UnitOfWork):
         self.cars = SqlAlchemyCarRepository(session)
         self.payments = SqlAlchemyPaymentRepository(session)
         self.robot_actions = SqlAlchemyRobotActionRepository(session)
+        self.alerts = SqlAlchemyAlertRepository(session)
+        self.robot_stops = SqlAlchemyRobotStopRepository(session)
 
     async def commit(self) -> None:
         await self._session.commit()

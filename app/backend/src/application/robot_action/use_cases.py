@@ -1,11 +1,20 @@
 from collections.abc import Callable
 from datetime import datetime
 
+from src.application.alert.dto import RaiseAlertInput
+from src.application.alert.use_cases import raise_alert
 from src.application.robot_action.dto import CreateRobotActionInput, RobotActionDetail, UpdateRobotActionInput
 from src.application.unit_of_work import UnitOfWork
+from src.domain.alert.entities import KIND_FAULT
 from src.domain.car.exceptions import CarNotFoundError
-from src.domain.robot_action.entities import RobotAction
+from src.domain.robot_action.entities import FAILED, RobotAction
 from src.domain.robot_action.exceptions import RobotActionNotFoundError
+
+
+def _fault_message(a: RobotAction) -> str:
+    """대시보드에 보일 실패 요약: '6단계 주유: STOPPED ...' (255자 안)."""
+    where = f"{a.step_index}단계 {a.step}" if a.step_index and a.step else "주유"
+    return f"{where} 실패: {a.message or '이유 없음'}"[:255]
 
 
 def _detail(a: RobotAction) -> RobotActionDetail:
@@ -66,9 +75,11 @@ class UpdateRobotActionUseCase:
             action = await self._uow.robot_actions.get(action_id)
             if action is None:
                 raise RobotActionNotFoundError(action_id)
+            now = self._clock()
+            was_failed = action.status == FAILED
             action.apply(
                 status=data.status,
-                now=self._clock(),
+                now=now,
                 step=data.step,
                 step_index=data.step_index,
                 step_count=data.step_count,
@@ -77,6 +88,14 @@ class UpdateRobotActionUseCase:
                 dispensed_liters=data.dispensed_liters,
             )
             await self._uow.robot_actions.save(action)
+            if action.status == FAILED and not was_failed:
+                # 주유 실패: 관리자 호출을 자동으로 (같은 트랜잭션 → 기록과 알림이 함께 남거나 함께 안 남음)
+                await raise_alert(self._uow, now, RaiseAlertInput(
+                    kind=KIND_FAULT,
+                    line_num=action.line_num,
+                    car_num=action.car_num,
+                    message=_fault_message(action),
+                ))
             await self._uow.commit()
         except Exception:
             await self._uow.rollback()
