@@ -7,7 +7,7 @@ Depth 는 학습에 쓰지 않고, 검출 뒤 **박스 위치를 카메라 기�
 
 | 파일 | 내용 |
 |---|---|
-| `models/wrist_yolo11s_v5.pt` | 주유 부품 검출 (YOLO11s detect, 13개 클래스, 입력 960px, 19MB) |
+| `models/wrist_yolo11s_v7.pt` | 주유 부품 검출 (YOLO11s detect, 13개 클래스, 입력 960px, 19MB) — v5 + 로봇 손목 카메라 근접 장면 추가 학습 |
 | `models/cap_handle_obb_v1.pt` | 캡 손잡이 바 회전 박스 (YOLO11s-obb, 1개 클래스 `cap_handle`, 입력 960px, 20MB) — 위치·각도·폭 |
 
 두 모델은 **따로** 씁니다 (합친 모델 아님). 캡 손잡이 모델은 캡을 잡는 단계에서만 돌리면 됩니다.
@@ -37,7 +37,7 @@ Depth 는 학습에 쓰지 않고, 검출 뒤 **박스 위치를 카메라 기�
 ## 사용 방법
 
 1. **D435i 설정**: 컬러·Depth 모두 1280×720, 30fps. Depth 를 컬러에 정렬(`rs.align(rs.stream.color)`).
-2. **검출**: `YOLO("models/wrist_yolo11s_v5.pt").predict(color, imgsz=960, conf=0.4)`
+2. **검출**: `YOLO("models/wrist_yolo11s_v7.pt").predict(color, imgsz=960, conf=0.4)`
 3. **박스 중심** `(u, v) = ((x1+x2)/2, (y1+y2)/2)` (px)
 4. **거리 z(mm)**: 박스 **가운데 30% 영역**의 Depth 중앙값. 한 점만 쓰면 금속 반사로 생긴 구멍(0)·튀는 값에 걸립니다.
    50mm 미만·3000mm 초과 값은 버리고, 남은 값이 5개 미만이면 "깊이 없음" → 다시 측정.
@@ -47,7 +47,7 @@ Depth 는 학습에 쓰지 않고, 검출 뒤 **박스 위치를 카메라 기�
 import numpy as np, pyrealsense2 as rs
 from ultralytics import YOLO
 
-model = YOLO("models/wrist_yolo11s_v5.pt")
+model = YOLO("models/wrist_yolo11s_v7.pt")
 pipe, cfg = rs.pipeline(), rs.config()
 cfg.enable_stream(rs.stream.color, 1280, 720, rs.format.bgr8, 30)
 cfg.enable_stream(rs.stream.depth, 1280, 720, rs.format.z16, 30)
@@ -76,7 +76,7 @@ for (x1, y1, x2, y2), c in zip(r.boxes.xyxy.tolist(), r.boxes.cls.int().tolist()
 
 캡 가운데를 가로지르는 손잡이 바를 회전 박스(OBB)로 찾습니다.
 
-1. `wrist_yolo11s_v5.pt` 로 캡 박스(fuel_cap_attached / detached / on_holder)를 찾습니다.
+1. `wrist_yolo11s_v7.pt` 로 캡 박스(fuel_cap_attached / detached / on_holder)를 찾습니다.
 2. `cap_handle_obb_v1.pt` 로 바를 찾고, **중심이 캡 박스 안에 있는 바만** 씁니다 (다른 곳 오탐 제거).
 3. 회전 박스에서: **중심 = 잡는 위치**, **긴 변 방향 = 바 방향**, **짧은 변 = 바 폭(그리퍼 벌림 기준)**.
    그리퍼 손가락은 바에 **수직**으로 닫히면 됩니다 (회전각 = 바 방향 + 90°, 영상 기준 → 로봇 기준 변환은 Hand-Eye 필요).
@@ -105,7 +105,7 @@ for q in r.obb.xyxyxyxy.cpu().numpy():              # 네 꼭짓점 (px)
 
 ## 주유구 입구 원 (돌리기·꽂기 정렬)
 
-추가 학습 없이 v5 박스 + SAM 마스크 + 타원 맞춤으로 입구 원을 땁니다. SAM 은 Meta 공개 모델(`sam2.1_t.pt`, 78MB)로,
+추가 학습 없이 v7 박스 + SAM 마스크 + 타원 맞춤으로 입구 원을 땁니다. SAM 은 Meta 공개 모델(`sam2.1_t.pt`, 78MB)로,
 `ultralytics` 가 처음 실행할 때 자동으로 내려받습니다 (오프라인 PC 면 파일을 따로 복사).
 
 - **중심** = 돌릴 축 위치 (Depth 로 3D 변환은 "사용 방법" 4~5 와 같음)
@@ -116,7 +116,7 @@ for q in r.obb.xyxyxyxy.cpu().numpy():              # 네 꼭짓점 (px)
 ```python
 import cv2, numpy as np
 from ultralytics import YOLO, SAM
-det, sam = YOLO("models/wrist_yolo11s_v5.pt"), SAM("sam2.1_t.pt")
+det, sam = YOLO("models/wrist_yolo11s_v7.pt"), SAM("sam2.1_t.pt")
 r = det.predict(color, imgsz=960, conf=0.4, verbose=False)[0]
 for b, c in zip(r.boxes.xyxy.tolist(), r.boxes.cls.int().tolist()):
     if det.names[c] != "fuel_inlet":
@@ -134,7 +134,7 @@ for b, c in zip(r.boxes.xyxy.tolist(), r.boxes.cls.int().tolist()):
 
 | 단계 | 켜는 모델 |
 |---|---|
-| 항상 (부품 찾기·위치) | `wrist_yolo11s_v5.pt` |
+| 항상 (부품 찾기·위치) | `wrist_yolo11s_v7.pt` |
 | 캡을 잡을 때 | + `cap_handle_obb_v1.pt` (손잡이 바 방향·중심·폭) |
 | 주유구 입구에 맞춰 돌리거나 꽂을 때 | + SAM (`sam2.1_t.pt`, 입구 원) |
 
@@ -153,7 +153,21 @@ RealSense 컬러 카메라 광학 좌표계: **X 오른쪽+, Y 아래+, Z 앞+**
   (door_push_point 0.42 → 0.28px, nozzle_grip 1.08 → 0.85px). 주된 효과는 가끔 놓치거나 잘못 잡는 프레임을 거르는 것과,
   금속 반사로 잘 튀는 Depth(z) 안정입니다.
 
-## 성능 — 주유 부품 검출 (v5, 테스트 432장, 학습·선정에 쓰지 않은 사진으로 1회 평가)
+## v7 (로봇 근접 장면 보강)
+
+v5 는 로봇이 커버 바로 앞(약 5~12cm)까지 다가간 장면에서 누르는 곳(door_push_point)을 자주 놓쳐서,
+실제 로봇 손목 카메라로 커버를 옮겨 가며 30초 찍은 55장(학습 39 / 검증 8 / 테스트 8)을 추가해
+**v5 에서 이어서 20에폭**만 학습 (AdamW lr0 0.0005, 기존 학습 사진 전체 포함 → 기존 장면 유지).
+
+| 평가 | v5 | v7 |
+|---|---|---|
+| 새 근접 장면 테스트 8장 · door_push_point AP50 | 0.376 | **1.000** |
+| 새 근접 장면 테스트 8장 · mAP50-95 | 0.688 | **0.918** |
+| 기존 검증 434장 · mAP50-95 | 0.902 | 0.898 (차이 없음 수준) |
+
+새 장면 사진이 적어(8장) 수치는 참고용. 실제 로봇 커버 열기 시험에서 확인.
+
+## 성능 — 주유 부품 검출 (v5 기준, 테스트 432장, 학습·선정에 쓰지 않은 사진으로 1회 평가)
 
 평가 기준은 **로봇 조작에 쓰는 12개 클래스**입니다. 주유기 전체 몸통(fuel_nozzle) 박스는 로봇이 쓰지 않고
 (잡기 = nozzle_grip, 꽂기 = nozzle_spout) 경계가 모호해 평가에서 뺐습니다 (모델은 13개 그대로 검출).
