@@ -8,6 +8,13 @@ from sqlalchemy.engine import Connection
 
 # 테이블 -> [(열 이름, MySQL 열 정의)]
 ADDED_COLUMNS: dict[str, list[tuple[str, str]]] = {
+    "robot_stop": [
+        ("reset_pending", "BOOLEAN NOT NULL DEFAULT 0"),
+        ("active_slot", "SMALLINT GENERATED ALWAYS AS (CASE WHEN status IN ('requested','confirmed','failed') THEN 1 END) VIRTUAL UNIQUE"),
+    ],
+    "alert": [
+        ("active_line", "SMALLINT GENERATED ALWAYS AS (CASE WHEN status IN ('open','acknowledged') THEN line_num END) VIRTUAL UNIQUE"),
+    ],
     "robot_action": [
         ("dispensed_amount", "INT NULL COMMENT '모의 주유 금액(원)'"),
         ("dispensed_liters", "FLOAT NULL COMMENT '모의 주유량(L)'"),

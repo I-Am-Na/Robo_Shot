@@ -100,3 +100,44 @@ export interface FuelPriceResponse extends BaseResponse {
   trade_date: string | null;
   fetched_at: string | null;
 }
+
+/** 관리자 호출 종류: help(도움 요청) | emergency(긴급 정지 화면) | fault(로봇 주유 실패, 서버 자동) */
+export type AlertKind = 'help' | 'emergency' | 'fault';
+/** open(호출됨) | acknowledged(관리자 확인) | resolved(처리 끝) */
+export type AlertStatus = 'open' | 'acknowledged' | 'resolved';
+
+export interface Alert {
+  id: number;
+  kind: AlertKind;
+  line_num: number;
+  car_num: string | null;
+  message: string | null;
+  status: AlertStatus;
+  created_at: string;
+  acknowledged_at: string | null;
+  resolved_at: string | null;
+}
+
+export interface AlertResponse extends BaseResponse {
+  alert: Alert | null;
+}
+
+export interface AlertListResponse extends BaseResponse {
+  alerts: Alert[];
+}
+
+/** 화면 긴급 정지: requested(로봇 응답 대기) | confirmed(로봇이 멈춤 확인) | failed(정지 실패) | released(해제) */
+export interface RobotStop {
+  id: number;
+  line_num: number;
+  car_num: string | null;
+  status: 'requested' | 'confirmed' | 'failed' | 'released';
+  message: string | null;
+  requested_at: string;
+  acked_at: string | null;
+  released_at: string | null;
+}
+
+export interface RobotStopResponse extends BaseResponse {
+  stop: RobotStop | null;
+}

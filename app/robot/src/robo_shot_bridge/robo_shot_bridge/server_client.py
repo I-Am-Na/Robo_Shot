@@ -17,10 +17,15 @@ class RobotTask:
     fuel_type: str | None = None
     amount: int | None = None
     unit_price: float | None = None  # 모의 주유 단가(원/L). 서버 설정값
+    stop: bool = False  # 화면 긴급 정지 중 (start 는 false)
+    stop_id: int | None = None
+    reset_id: int | None = None  # 관리자가 해제한 정지: /robo_shot/robot/reset 후 보고 (그 전까지 start=false)
 
 
 class ServerError(Exception):
-    pass
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status  # HTTP 상태 코드 (연결 실패면 None)
 
 
 class ServerClient:
@@ -40,7 +45,7 @@ class ServerClient:
                 message = json.loads(e.read().decode("utf-8")).get("message", str(e))
             except (ValueError, AttributeError):
                 message = str(e)
-            raise ServerError(f"{method} {path} -> {e.code}: {message}") from e
+            raise ServerError(f"{method} {path} -> {e.code}: {message}", status=e.code) from e
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             raise ServerError(f"{method} {path} 연결 실패: {e}") from e
         if not result.get("success"):
@@ -57,12 +62,26 @@ class ServerClient:
             fuel_type=body.get("fuel_type"),
             amount=body.get("amount"),
             unit_price=body.get("unit_price"),
+            stop=bool(body.get("stop")),
+            stop_id=body.get("stop_id"),
+            reset_id=body.get("reset_id"),
         )
 
     def complete(self, car_num: str) -> str | None:
         """주유 완료 보고. 이어서 ready가 된 다음 차량번호를 돌려준다."""
         body = self._request("PUT", f"/car/{urllib.parse.quote(car_num)}/complete")
         return body.get("next_car_num")
+
+    def ack_stop(self, stop_id: int, stopped: bool, message: str | None) -> None:
+        """긴급 정지 결과 보고: /robo_shot/robot/stop 서비스의 success·message 그대로."""
+        self._request("PUT", f"/robot/stop/{int(stop_id)}/ack", {"stopped": stopped, "message": (message or "")[:255]})
+
+    def report_reset_timeout(self, stop_id: int) -> None:
+        self._request("PUT", f"/robot/stop/{int(stop_id)}/reset?success=false", {})
+
+    def ack_reset(self, stop_id: int) -> None:
+        """해제 후 /robo_shot/robot/reset 을 마쳤다고 보고 → 서버가 다시 주유를 내준다."""
+        self._request("PUT", f"/robot/stop/{int(stop_id)}/reset", {})
 
     # --- 로봇 실행 기록 (robot_action) ---
 

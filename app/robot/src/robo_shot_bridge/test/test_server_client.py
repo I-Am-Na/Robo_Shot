@@ -35,7 +35,7 @@ class FakeServer(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         body = self._body()
-        if self.path.startswith("/robot/actions/"):
+        if self.path.startswith("/robot/actions/") or self.path.startswith("/robot/stop/"):
             FakeServer.calls.append(("PUT", unquote(self.path), body))
             self._send(200, {"success": True, "message": "updated"})
             return
@@ -71,13 +71,15 @@ def test_complete_encodes_korean_car_num(client):
 
 
 def test_http_error_raises_with_message(client):
-    with pytest.raises(ServerError, match="car not found"):
+    with pytest.raises(ServerError, match="car not found") as e:
         client.complete("99하9999")
+    assert e.value.status == 404  # 브리지가 404·409(이미 해제)와 일시 오류를 구분하는 데 쓴다
 
 
 def test_connection_error_raises():
-    with pytest.raises(ServerError, match="연결 실패"):
+    with pytest.raises(ServerError, match="연결 실패") as e:
         ServerClient("http://127.0.0.1:1", timeout=0.5).get_task()
+    assert e.value.status is None
 
 
 def test_create_and_update_action(client):
@@ -94,3 +96,19 @@ def test_create_and_update_action(client):
 
     client.update_action(7, "failed", message="gripper error")
     assert FakeServer.calls[-1] == ("PUT", "/robot/actions/7", {"status": "failed", "message": "gripper error"})
+
+
+def test_get_task_with_stop_and_ack(client):
+    FakeServer.task = {"success": True, "message": "stop", "start": False, "stop": True, "stop_id": 5}
+    try:
+        task = client.get_task()
+        assert (task.start, task.stop, task.stop_id) == (False, True, 5)
+        client.ack_stop(5, True, "로봇 move_stop 응답 확인")
+        assert FakeServer.calls[-1] == ("PUT", "/robot/stop/5/ack", {"stopped": True, "message": "로봇 move_stop 응답 확인"})
+        FakeServer.task = {"success": True, "message": "reset", "start": False, "reset_id": 5}
+        assert client.get_task().reset_id == 5
+        client.ack_reset(5)
+        assert FakeServer.calls[-1] == ("PUT", "/robot/stop/5/reset", {})
+    finally:
+        FakeServer.task = {"success": True, "message": "start", "start": True, "car_num": "11가1111",
+                           "line_num": 1, "fuel_type": "휘발유", "amount": 50000}

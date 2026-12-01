@@ -246,6 +246,13 @@ class GetRobotTaskUseCase:
         self._unit_prices = unit_prices or {}
 
     async def execute(self) -> RobotTask:
+        stop = await self._uow.robot_stops.find_active()
+        if stop is not None:
+            # 긴급 정지 중: 새 주유는 내주지 않고 정지만 알린다 (관리자 해제 전까지)
+            return RobotTask(start=False, stop=True, stop_id=stop.id)
+        reset_id = await self._uow.robot_stops.pending_reset_id()
+        if reset_id is not None:
+            return RobotTask(start=False, reset_id=reset_id)
         paid = await self._uow.cars.list_by_status(STATUS_PAID)
         if not paid:
             return RobotTask(start=False)

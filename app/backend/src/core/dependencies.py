@@ -20,7 +20,20 @@ from src.application.robot_action.use_cases import (
     ListRobotActionsUseCase,
     UpdateRobotActionUseCase,
 )
+from src.application.alert.use_cases import (
+    AcknowledgeAlertUseCase,
+    ListAlertsUseCase,
+    RaiseAlertUseCase,
+    ResolveAlertUseCase,
+)
 from src.application.dev.use_cases import ResetDataUseCase
+from src.application.robot_stop.use_cases import (
+    AckStopUseCase,
+    GetActiveStopUseCase,
+    ReleaseStopUseCase,
+    ReportResetUseCase,
+    RequestStopUseCase,
+)
 from src.application.fuel_price.service import FuelPriceService
 from src.application.voice.order_agent import DialogOrderAgent
 from src.application.voice.ports import VoiceServiceError
@@ -107,6 +120,44 @@ def get_list_robot_actions_use_case(session: AsyncSession = Depends(get_session)
 
 def get_reset_data_use_case(session: AsyncSession = Depends(get_session)) -> ResetDataUseCase:
     return ResetDataUseCase(SqlAlchemyUnitOfWork(session))
+
+
+# ---- 긴급 정지 ----
+def get_request_stop_use_case(session: AsyncSession = Depends(get_session)) -> RequestStopUseCase:
+    return RequestStopUseCase(SqlAlchemyUnitOfWork(session), clock=now_local)
+
+
+def get_ack_stop_use_case(session: AsyncSession = Depends(get_session)) -> AckStopUseCase:
+    return AckStopUseCase(SqlAlchemyUnitOfWork(session), clock=now_local)
+
+
+def get_report_reset_use_case(session: AsyncSession = Depends(get_session)) -> ReportResetUseCase:
+    return ReportResetUseCase(SqlAlchemyUnitOfWork(session))
+
+
+def get_release_stop_use_case(session: AsyncSession = Depends(get_session)) -> ReleaseStopUseCase:
+    return ReleaseStopUseCase(SqlAlchemyUnitOfWork(session), clock=now_local)
+
+
+def get_active_stop_use_case(session: AsyncSession = Depends(get_session)) -> GetActiveStopUseCase:
+    return GetActiveStopUseCase(SqlAlchemyUnitOfWork(session))
+
+
+# ---- 관리자 호출 ----
+def get_raise_alert_use_case(session: AsyncSession = Depends(get_session)) -> RaiseAlertUseCase:
+    return RaiseAlertUseCase(SqlAlchemyUnitOfWork(session), clock=now_local)
+
+
+def get_acknowledge_alert_use_case(session: AsyncSession = Depends(get_session)) -> AcknowledgeAlertUseCase:
+    return AcknowledgeAlertUseCase(SqlAlchemyUnitOfWork(session), clock=now_local)
+
+
+def get_resolve_alert_use_case(session: AsyncSession = Depends(get_session)) -> ResolveAlertUseCase:
+    return ResolveAlertUseCase(SqlAlchemyUnitOfWork(session), clock=now_local)
+
+
+def get_list_alerts_use_case(session: AsyncSession = Depends(get_session)) -> ListAlertsUseCase:
+    return ListAlertsUseCase(SqlAlchemyUnitOfWork(session))
 
 
 # ---- AI 음성 주문 ----

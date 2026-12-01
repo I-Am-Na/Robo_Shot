@@ -49,3 +49,6 @@ class RobotTask(BaseModel):
     fuel_type: FuelType | None = None
     amount: int | None = None
     unit_price: float | None = None  # 모의 주유 단가(원/L)
+    stop: bool = False  # True면 화면 긴급 정지 중: 로봇은 /robo_shot/robot/stop 을 호출하고 결과를 보고한다
+    reset_id: int | None = None
+    stop_id: int | None = None

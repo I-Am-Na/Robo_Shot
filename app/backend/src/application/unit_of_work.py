@@ -1,8 +1,10 @@
 from abc import ABC, abstractmethod
 
+from src.domain.alert.repositories import AlertRepository
 from src.domain.car.repositories import CarRepository
 from src.domain.payment.repositories import PaymentRepository
 from src.domain.robot_action.repositories import RobotActionRepository
+from src.domain.robot_stop.repositories import RobotStopRepository
 
 
 class UnitOfWork(ABC):
@@ -11,6 +13,8 @@ class UnitOfWork(ABC):
     cars: CarRepository
     payments: PaymentRepository
     robot_actions: RobotActionRepository
+    alerts: AlertRepository
+    robot_stops: RobotStopRepository
 
     @abstractmethod
     async def commit(self) -> None: ...

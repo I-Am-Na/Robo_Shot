@@ -17,6 +17,8 @@ import {
 import { FuelPriceBoard } from '@/components/molecules';
 import { KioskLayout } from '@/components/templates';
 import { usePolling } from '@/hooks/usePolling';
+import { getActiveAlert, raiseAlert } from '@/services/alertService';
+import { getActiveStop, releaseStop, requestStop } from '@/services/robotStopService';
 import { getFuelPrices, unitPriceNote } from '@/services/fuelPriceService';
 import { getLatestRobotAction } from '@/services/robotService';
 import {
@@ -34,7 +36,7 @@ import {
 import { isRecognitionSupported } from '@/services/speechRecognition';
 import { useCarStore } from '@/stores/useCarStore';
 import { REASK_DELAY_MS, useOrderStore, wait } from '@/stores/useOrderStore';
-import type { FuelPriceResponse, LineNum, RobotAction } from '@/types/api';
+import type { Alert, FuelPriceResponse, LineNum, RobotAction, RobotStop } from '@/types/api';
 import { computeStage, queuePosition, type KioskStage } from '@/utils/kioskStage';
 
 const POLL_MS = 1500;
@@ -42,6 +44,12 @@ const POLL_MS = 1500;
 const ACTION_POLL_MS = 500;
 /** 단가 확인 간격. 서버가 1시간마다 갱신하므로, 바뀐 값이 1분 안에 화면에 보이게 */
 const PRICE_POLL_MS = 60 * 1000;
+/** 관리자 호출 상태 확인 간격 (관리자가 확인하면 2초 안에 손님 화면이 바뀐다) */
+const ALERT_POLL_MS = 2000;
+/** 긴급 정지 상태 확인 간격 (로봇이 멈춤을 응답하면 1초 안에 화면에 반영) */
+const STOP_POLL_MS = 1000;
+const ADMIN_CALLED_MESSAGE = '관리자에게 알렸습니다. 잠시 기다려 주세요';
+const ADMIN_ACK_MESSAGE = '관리자가 확인했습니다. 곧 도착합니다';
 const AUTO_RETRY = 2;
 const DEV = import.meta.env.DEV;
 
@@ -82,7 +90,28 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
 
   const order = useOrderStore();
   const [action, setAction] = useState<RobotAction | null>(null);
-  const [emergency, setEmergency] = useState(false);
+  // ---- 긴급 정지: 서버에 요청 → 로봇이 정지 서비스를 부르고 응답을 서버에 보고 ----
+  // sending: 이 화면에서 누르고 서버 응답 전 / send-failed: 서버에 보내지 못함 (현장 비상 정지 필요)
+  const [localStop, setLocalStop] = useState<'none' | 'sending' | 'send-failed'>('none');
+  const [robotStop, setRobotStop] = useState<RobotStop | null>(null);
+  const stopSeq = useRef(0);
+  const [requestedStop, setRequestedStop] = useState<{ id: number; line: LineNum } | null>(null);
+  const pollStop = useCallback(() => {
+    const seq = ++stopSeq.current;
+    getActiveStop()
+      .then((stop) => {
+        if (seq !== stopSeq.current) return;
+        setRobotStop(stop);
+        setRequestedStop((request) => request?.id === stop?.id ? request : null);
+      })
+      .catch(() => undefined);
+  }, []);
+  usePolling(pollStop, STOP_POLL_MS);
+  // 로봇은 1대: 이 라인에서 눌렀거나, 이 라인 차량을 주유 중(paid)이었으면 이 화면도 긴급 정지
+  const emergency =
+    localStop !== 'none' ||
+    (robotStop !== null &&
+      (requestedStop?.line === lineNum || robotStop.line_num === lineNum || cars.some((c) => c.line_num === lineNum && c.status === 'paid')));
   const [voiceReady, setVoiceReady] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const voiceRef = useRef(voiceReady);
@@ -186,6 +215,74 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
     window.setTimeout(() => setToast(null), 4000);
   };
 
+  // ---- 관리자 호출: 이 라인의 진행 중 알림 (도움 요청·긴급 호출·로봇 실패) ----
+  const [adminAlert, setAdminAlert] = useState<Alert | null>(null);
+  const pollAlert = useCallback(() => {
+    getActiveAlert(lineNum)
+      .then(setAdminAlert)
+      .catch(() => undefined);
+  }, [lineNum]);
+  usePolling(pollAlert, ALERT_POLL_MS);
+
+  const callAdmin = async (kind: 'help' | 'emergency') => {
+    try {
+      setAdminAlert(await raiseAlert(kind, lineNum, car?.car_num ?? null));
+    } catch {
+      showToast('관리자 호출에 실패했습니다. 주변 직원에게 직접 알려 주세요.');
+      void say('관리자 호출에 실패했습니다. 주변 직원에게 직접 알려 주세요');
+    }
+  };
+
+  // 상태가 바뀔 때 한 번 소리로 안내 (호출됨 → 관리자 확인)
+  const spokenAlert = useRef<string | null>(null);
+  useEffect(() => {
+    if (embedded) return;
+    const key = adminAlert ? `${adminAlert.id}:${adminAlert.status}` : null;
+    if (key === spokenAlert.current) return;
+    spokenAlert.current = key;
+    if (adminAlert?.status === 'open') void say(ADMIN_CALLED_MESSAGE);
+    else if (adminAlert?.status === 'acknowledged') void say(ADMIN_ACK_MESSAGE);
+  }, [adminAlert, embedded, say]);
+
+  const pressEmergency = async () => {
+    setLocalStop('sending'); // 화면은 바로 긴급 정지로
+    try {
+      const stop = await requestStop(lineNum, car?.car_num ?? null);
+      ++stopSeq.current;
+      setRequestedStop({ id: stop.id, line: lineNum });
+      setRobotStop(stop);
+      setLocalStop('none'); // 이후는 서버 상태(로봇 응답)로 표시
+    } catch {
+      setLocalStop('send-failed');
+      showToast('정지 요청을 서버에 보내지 못했습니다. 현장의 비상 정지 버튼을 누르세요.');
+      void say('정지 요청을 보내지 못했습니다. 현장의 비상 정지 버튼을 누르세요');
+    }
+  };
+  const devRelease = async () => {
+    if (!robotStop) return;
+    try {
+      await releaseStop(robotStop.id);
+    } catch {
+      showToast('정지 해제에 실패했습니다. 정지 상태를 확인하고 다시 시도하세요.');
+      return;
+    }
+    ++stopSeq.current;
+    setRequestedStop(null);
+    setLocalStop('none');
+    setRobotStop(null);
+  };
+  const stopConfirmed = localStop === 'none' && robotStop?.status === 'confirmed';
+  const stopFailed = localStop === 'send-failed' || robotStop?.status === 'failed';
+
+  let adminStatus: 'none' | 'open' | 'acknowledged' = 'none';
+  if (adminAlert) adminStatus = adminAlert.status === 'acknowledged' ? 'acknowledged' : 'open';
+  const adminNotice =
+    adminStatus === 'open'
+      ? { tone: 'wait' as const, text: '관리자에게 알렸습니다. 잠시 기다려 주세요.' }
+      : adminStatus === 'acknowledged'
+        ? { tone: 'ok' as const, text: '관리자가 확인했습니다. 곧 도착합니다.' }
+        : null;
+
   // ---- 화면 ----
   const amount = (order.carNum === car?.car_num ? order.order?.amount : null) ?? action?.amount ?? null;
   const fuelType = car?.fuel_type ?? (order.carNum === car?.car_num ? order.order?.fuelType : null) ?? null;
@@ -276,9 +373,13 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
         <EmergencyPanel
           robotStep={result.robotStep}
           amount={amount}
-          stopConfirmed={false}
-          onCallAdmin={() => showToast('관리자 호출 기능은 아직 연결되지 않았습니다.')}
-          onRelease={DEV ? () => setEmergency(false) : undefined}
+          stopConfirmed={stopConfirmed}
+          stopFailed={stopFailed}
+          stopMessage={robotStop?.message ?? null}
+          onCallAdmin={() => void callAdmin('emergency')}
+          adminStatus={adminStatus}
+          onRetry={localStop === 'send-failed' ? () => void pressEmergency() : undefined}
+          onRelease={DEV && robotStop ? () => void devRelease() : undefined}
         />
       );
       break;
@@ -295,8 +396,9 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
         <KioskFooter
           voiceReady={embedded || voiceReady}
           emergency={stage === 'emergency'}
-          onHelp={() => showToast('도움 요청 기능은 아직 연결되지 않았습니다.')}
-          onEmergency={() => setEmergency(true)}
+          onHelp={() => void callAdmin('help')}
+          notice={adminNotice}
+          onEmergency={() => void pressEmergency()}
           board={<FuelPriceBoard prices={prices} fuelType={fuelType} />}
         />
       }

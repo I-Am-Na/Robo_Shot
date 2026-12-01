@@ -6,7 +6,11 @@ import pytest
 from src.application.car.dto import VisitCarInput
 from src.application.car.use_cases import CompleteFuelingUseCase, LeaveCarUseCase, ListCarsUseCase, VisitCarUseCase
 from src.application.unit_of_work import UnitOfWork
+from src.domain.alert.entities import ACTIVE_STATUSES, Alert
+from src.domain.alert.repositories import AlertRepository
 from src.domain.car.entities import Car
+from src.domain.robot_stop.entities import ACTIVE_STATUSES as STOP_ACTIVE, RobotStop
+from src.domain.robot_stop.repositories import RobotStopRepository
 from src.domain.car.exceptions import CarNotFoundError, CarNotReadyError
 from src.domain.car.repositories import CarRepository
 from src.domain.car.value_objects import FuelType
@@ -98,11 +102,80 @@ class InMemoryRobotActionRepository(RobotActionRepository):
         return sorted(rows, key=lambda a: a.id, reverse=True)[:limit]
 
 
+class InMemoryAlertRepository(AlertRepository):
+    def __init__(self):
+        self.items: dict[int, Alert] = {}
+
+    async def get_or_create_active(self, alert: Alert) -> Alert:
+        if current := await self.find_active_by_line(alert.line_num):
+            return current
+        alert.id = len(self.items) + 1
+        self.items[alert.id] = alert
+        return alert
+
+    async def get(self, alert_id: int) -> Alert | None:
+        return self.items.get(alert_id)
+
+    async def save(self, alert: Alert) -> Alert:
+        self.items[alert.id] = alert
+        return alert
+
+    async def find_active_by_line(self, line_num: int) -> Alert | None:
+        rows = [a for a in self.items.values() if a.line_num == line_num and a.status in ACTIVE_STATUSES]
+        return max(rows, key=lambda a: a.id) if rows else None
+
+    async def list(self, active_only: bool, line_num: int | None, limit: int) -> list[Alert]:
+        rows = [
+            a for a in self.items.values()
+            if (not active_only or a.status in ACTIVE_STATUSES) and (line_num is None or a.line_num == line_num)
+        ]
+        return sorted(rows, key=lambda a: a.id, reverse=True)[:limit]
+
+    async def delete_all(self) -> int:
+        n = len(self.items)
+        self.items.clear()
+        return n
+
+
+class InMemoryRobotStopRepository(RobotStopRepository):
+    def __init__(self):
+        self.items: dict[int, RobotStop] = {}
+
+    async def get_or_create_active(self, stop: RobotStop) -> RobotStop:
+        if current := await self.find_active():
+            return current
+        stop.id = len(self.items) + 1
+        self.items[stop.id] = stop
+        return stop
+
+    async def get(self, stop_id: int) -> RobotStop | None:
+        return self.items.get(stop_id)
+
+    async def save(self, stop: RobotStop) -> RobotStop:
+        self.items[stop.id] = stop
+        return stop
+
+    async def pending_reset_id(self) -> int | None:
+        latest = self.items.get(max(self.items, default=0))
+        return latest.id if latest and latest.reset_pending else None
+
+    async def find_active(self) -> RobotStop | None:
+        rows = [s for s in self.items.values() if s.status in STOP_ACTIVE]
+        return max(rows, key=lambda s: s.id) if rows else None
+
+    async def delete_all(self) -> int:
+        n = len(self.items)
+        self.items.clear()
+        return n
+
+
 class FakeUnitOfWork(UnitOfWork):
     def __init__(self, payments: InMemoryPaymentRepository | None = None):
         self.cars = InMemoryCarRepository()
         self.payments = payments or InMemoryPaymentRepository()
         self.robot_actions = InMemoryRobotActionRepository()
+        self.alerts = InMemoryAlertRepository()
+        self.robot_stops = InMemoryRobotStopRepository()
         self.committed = False
         self.rolled_back = False
 

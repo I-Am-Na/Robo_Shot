@@ -29,7 +29,7 @@ def generate_launch_description() -> LaunchDescription:
     use_sim_robot = arg("use_sim_robot")
     return LaunchDescription([
         DeclareLaunchArgument("server_url", default_value="http://localhost:8000"),
-        DeclareLaunchArgument("poll_interval", default_value="2.0"),
+        DeclareLaunchArgument("poll_interval", default_value="0.5"),
         DeclareLaunchArgument("motion_seconds", default_value="1.0"),
         DeclareLaunchArgument("flow_lps", default_value="2.0"),
         DeclareLaunchArgument("backend", default_value="sim"),

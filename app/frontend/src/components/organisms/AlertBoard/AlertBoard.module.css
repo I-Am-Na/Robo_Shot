@@ -1,0 +1,128 @@
+.board {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-head);
+  color: var(--color-head-text);
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.title {
+  font-size: var(--font-size-lg);
+  font-weight: 800;
+  color: var(--color-accent);
+}
+
+.count {
+  font-size: var(--font-size-sm);
+  color: var(--color-head-muted);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 한 줄: 종류 · 라인/차량 · 내용 · 시간 · 버튼 */
+.item {
+  display: grid;
+  grid-template-columns: 170px 220px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border-left: 6px solid var(--color-warning);
+}
+
+.urgent {
+  border-left-color: var(--color-danger);
+}
+
+/* 아직 아무도 확인 안 함: 옅은 배경으로 눈에 띄게 */
+.unread.help {
+  background: var(--color-warning-bg);
+}
+
+.unread.urgent {
+  background: var(--color-danger-bg);
+}
+
+.kind {
+  font-weight: 800;
+}
+
+.urgent .kind {
+  color: var(--color-danger);
+}
+
+.help .kind {
+  color: var(--color-warning);
+}
+
+.where {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.plate {
+  font-weight: 600;
+}
+
+.message {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-muted);
+}
+
+.time {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.acked {
+  font-style: normal;
+  font-weight: 700;
+  color: var(--color-success);
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+@media (max-width: 900px) {
+  .item {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .message,
+  .time {
+    grid-column: 1 / -1;
+  }
+}
+
+.head[hidden] { display: none; }
+
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

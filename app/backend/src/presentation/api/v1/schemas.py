@@ -73,6 +73,9 @@ class RobotTaskResponse(BaseModel):
     fuel_type: str | None = Field(None, description="휘발유 | 경유")
     amount: int | None = Field(None, description="결제 금액(원)")
     unit_price: float | None = Field(None, description="모의 주유 단가(원/L). 한국석유공사 전국 평균 판매가 (없으면 기본값)")
+    stop: bool = Field(False, description="true면 화면 긴급 정지 중: /robo_shot/robot/stop 호출 후 PUT /robot/stop/{stop_id}/ack")
+    reset_id: int | None = None
+    stop_id: int | None = Field(None, description="정지 요청 id (stop=true 일 때)")
 
 
 class FuelPriceResponse(BaseModel):
@@ -175,3 +178,63 @@ class VoiceTtsResponse(BaseModel):
     success: bool
     message: str
     audio_b64: str | None = None
+
+
+# ---- 관리자 호출 ----
+class AlertCreateRequest(BaseModel):
+    kind: Literal["help", "emergency"] = Field(..., description="help(도움 요청) | emergency(긴급 정지 화면의 관리자 호출)")
+    line_num: Literal[1, 2]
+    car_num: str | None = Field(None, max_length=20)
+    message: str | None = Field(None, max_length=255)
+
+
+class AlertItem(BaseModel):
+    id: int
+    kind: str = Field(..., description="help | emergency | fault(로봇 주유 실패, 서버가 자동 생성)")
+    line_num: int
+    car_num: str | None
+    message: str | None
+    status: str = Field(..., description="open(호출됨) | acknowledged(관리자 확인) | resolved(처리 끝)")
+    created_at: datetime
+    acknowledged_at: datetime | None
+    resolved_at: datetime | None
+
+
+class AlertResponse(BaseModel):
+    success: bool
+    message: str
+    alert: AlertItem | None = None
+
+
+class AlertListResponse(BaseModel):
+    success: bool
+    message: str
+    alerts: list[AlertItem] = []
+
+
+# ---- 긴급 정지 ----
+class RobotStopRequest(BaseModel):
+    line_num: Literal[1, 2]
+    car_num: str | None = Field(None, max_length=20)
+
+
+class RobotStopAckRequest(BaseModel):
+    stopped: bool = Field(..., description="로봇 정지 서비스(/robo_shot/robot/stop)의 success 그대로")
+    message: str | None = Field(None, max_length=255)
+
+
+class RobotStopItem(BaseModel):
+    id: int
+    line_num: int
+    car_num: str | None
+    status: str = Field(..., description="requested(응답 대기) | confirmed(로봇이 멈춤 확인) | failed(정지 실패) | released(해제)")
+    message: str | None
+    requested_at: datetime
+    acked_at: datetime | None
+    released_at: datetime | None
+
+
+class RobotStopResponse(BaseModel):
+    success: bool
+    message: str
+    stop: RobotStopItem | None = None

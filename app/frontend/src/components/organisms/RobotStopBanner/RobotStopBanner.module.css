@@ -1,0 +1,54 @@
+.banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-danger-bg);
+  box-shadow: inset 0 0 0 2px var(--color-danger);
+  color: var(--color-text);
+}
+
+/* 정지를 확인하지 못함: 더 강하게 */
+.failed {
+  background: var(--color-danger);
+  color: #fff;
+}
+
+.info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.title {
+  font-size: var(--font-size-lg);
+  font-weight: 800;
+  color: var(--color-danger);
+}
+
+.failed .title {
+  color: #fff;
+}
+
+.meta {
+  font-size: var(--font-size-md);
+}
+
+.confirm {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  font-weight: 600;
+}
+
+@media (max-width: 900px) {
+  .banner {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
