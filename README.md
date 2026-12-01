@@ -44,7 +44,7 @@
  [Vision]  ── HTTP ──▶  [Backend: FastAPI + MySQL]  ◀── HTTP ──  [Kiosk / Dashboard: React]
   app/vision   PUT /car      app/backend                 GET /car     app/frontend
                /leave          │   ▲                     /voice/*     (라인마다 터치스크린 1대)
-                               │   │  /voice → 팀 AI 에이전트(gpt-4o)  app/agent
+                               │   │  /voice → 주문 대화 에이전트(gpt-4o)  backend domain/voice
                      GET /robot/task (polling)
                                ▼   │ PUT /robot/actions, /complete
                        [server_bridge]  (ROS2 노드)
@@ -59,7 +59,6 @@
 | `app/backend` | FastAPI (Layered + DDD), MySQL(docker) | `uvicorn src.main:app` |
 | `app/frontend` | React 18 + Vite + TS (Atomic Design, Zustand) | `npm run dev` |
 | `app/vision` | 관제 비전 (YOLO11s 2단계 + PP-OCRv5 + cm 판정) → 상세는 [app/vision/README.md](app/vision/README.md) | `python -m robo_shot_vision` |
-| `app/agent` | AI 주문 에이전트 (LangChain + GPT-4o) → 상세는 [app/agent/README.md](app/agent/README.md) | 백엔드가 불러서 사용 |
 | `app/robot` | ROS2 워크스페이스: 인터페이스 13개, 브리지·순서·동작 노드 | `ros2 launch robo_shot_bridge robo_shot.launch.py` |
 
 ---
@@ -179,13 +178,13 @@ API 문서: 서버 실행 후 `http://<서버>:8000/docs`
 ## AI 음성 주문
 
 ```
-손님 말 → (듣기) → 글자 → 서버 /voice → 팀 AI 에이전트(gpt-4o): 의도 분석·복창·네/아니오
+손님 말 → (듣기) → 글자 → 서버 /voice → 주문 대화 에이전트(gpt-4o): 의도 분석·복창·네/아니오
        → 답 글자 → (읽기) → "네" 확정 시 유종 저장 + 결제 QR
 ```
 
 | 설정 (`app/backend/.env`) | 기본값 | 설명 |
 |---|---|---|
-| `OPENAI_API_KEY` | — | 없으면 키오스크는 기존 방식(크롬 인식 + 규칙 해석)으로 동작. `app/agent/.env`의 키도 읽음 |
+| `OPENAI_API_KEY` | — | 없으면 키오스크는 기존 방식(크롬 인식 + 규칙 해석)으로 동작 |
 | `VOICE_STT_PROVIDER` | `browser` | 듣기: `browser`(크롬 음성 인식) \| `openai`(녹음 → OpenAI STT) |
 | `VOICE_TTS_PROVIDER` | `browser` | 읽기: `browser`(브라우저 음성) \| `openai`(OpenAI TTS) |
 | `AGENT_MODEL` | `gpt-4o` | 에이전트 모델 |

@@ -1,6 +1,6 @@
 """GPT-4o용 System / User 프롬프트 정의.
 
-프롬프트 튜닝 시 이 파일만 수정하면 된다.
+프롬프트 튜닝 시 이 파일만 수정하면 된다. 입력 변수는 OrderDialog._build_prompt_inputs 가 만든다.
 """
 
 from langchain_core.prompts import ChatPromptTemplate

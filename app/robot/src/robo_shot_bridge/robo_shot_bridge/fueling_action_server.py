@@ -35,9 +35,10 @@ FUEL_TYPES = ("휘발유", "경유")
 
 
 class StepFailed(Exception):
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, partial=None):
         super().__init__(message)
         self.code = code
+        self.partial = partial  # 실패한 동작의 결과 (모의 주유면 정지 시점까지의 금액·리터)
 
 
 class FuelingSequencer(Node):
@@ -122,6 +123,14 @@ class FuelingSequencer(Node):
         except StepFailed as e:
             current = feedback.step_index
             result.success, result.failed_step, result.error_code = False, current, e.code
+            # 정지·취소돼도 그때까지 주유한 양은 남긴다 (누적값이라 줄지 않음)
+            partial = e.partial
+            result.dispensed_amount = max(
+                int(feedback.dispensed_amount), int(getattr(partial, "dispensed_amount", 0) or 0)
+            )
+            result.dispensed_liters = max(
+                float(feedback.dispensed_liters), float(getattr(partial, "dispensed_liters", 0.0) or 0.0)
+            )
             result.message = f"{current}단계 {feedback.step}: {e}"
             if e.code == "CANCELED" and goal_handle.is_cancel_requested:
                 goal_handle.canceled()
@@ -169,7 +178,7 @@ class FuelingSequencer(Node):
         wrapped = result_future.result()
         res = wrapped.result
         if wrapped.status != GoalStatus.STATUS_SUCCEEDED or not res.success:
-            raise StepFailed(res.error_code or f"STATUS_{wrapped.status}", res.message or "동작 실패")
+            raise StepFailed(res.error_code or f"STATUS_{wrapped.status}", res.message or "동작 실패", partial=res)
         return res
 
     @staticmethod

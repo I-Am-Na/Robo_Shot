@@ -1,4 +1,4 @@
-"""AI 음성 주문 API: 키오스크가 녹음한 음성 → OpenAI STT → 팀 AI 에이전트 → OpenAI TTS.
+"""AI 음성 주문 API: 키오스크가 녹음한 음성 → OpenAI STT → 주문 대화 에이전트 → OpenAI TTS.
 
 키오스크는 GET /voice/status 가 enabled=true 일 때만 이 API를 쓰고, 아니면 브라우저 음성을 쓴다.
 """

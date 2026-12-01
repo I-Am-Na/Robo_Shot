@@ -1,7 +1,6 @@
 import asyncio
 from datetime import datetime, timedelta
 from functools import lru_cache
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends
@@ -22,10 +21,12 @@ from src.application.robot_action.use_cases import (
     UpdateRobotActionUseCase,
 )
 from src.application.dev.use_cases import ResetDataUseCase
+from src.application.voice.order_agent import DialogOrderAgent
 from src.application.voice.ports import VoiceServiceError
 from src.application.voice.use_cases import VoiceOrderService, VoiceSessions
 from src.core.config import settings
 from src.domain.car.value_objects import FuelType
+from src.domain.voice.order_dialog import OrderDialog
 from src.infrastructure.db.session import get_session
 from src.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 
@@ -98,11 +99,11 @@ _voice_sessions = VoiceSessions()
 
 @lru_cache(maxsize=1)
 def _voice_components():
-    """OpenAI 음성 + 팀 에이전트 (처음 쓸 때 한 번 만든다)."""
+    """OpenAI 음성 + 주문 대화 에이전트 (처음 쓸 때 한 번 만든다)."""
     if not settings.voice_ready:
-        raise VoiceServiceError("AI 음성 주문이 꺼져 있습니다 (.env 의 OPENAI_API_KEY 확인).")
+        raise VoiceServiceError("AI 음성 주문이 꺼져 있습니다 (app/backend/.env 의 OPENAI_API_KEY 확인).")
+    from src.infrastructure.voice.openai_order_extractor import OpenAIOrderExtractor
     from src.infrastructure.voice.openai_voice import OpenAISpeech
-    from src.infrastructure.voice.team_agent import TeamOrderAgent
 
     speech = OpenAISpeech(
         api_key=settings.openai_api_key,
@@ -111,7 +112,8 @@ def _voice_components():
         tts_voice=settings.voice_tts_voice,
         tts_instructions=settings.voice_tts_instructions,
     )
-    agent = TeamOrderAgent(Path(settings.agent_dir), api_key=settings.openai_api_key, model=settings.agent_model)
+    extractor = OpenAIOrderExtractor(api_key=settings.openai_api_key, model=settings.agent_model)
+    agent = DialogOrderAgent(OrderDialog(extractor))
     return speech, agent
 
 
