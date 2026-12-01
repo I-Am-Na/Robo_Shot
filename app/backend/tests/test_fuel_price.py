@@ -117,6 +117,9 @@ def test_parse_knoc_avg_all_price():
 @pytest.mark.parametrize("body", [
     {"RESULT": {"OIL": [{"PRODCD": "B027", "PRICE": "1650"}]}},  # 경유 없음
     {"error": "invalid key"},
+    {"RESULT": {"OIL": None}},  # OIL 이 null
+    {"RESULT": {"OIL": "B027"}},  # OIL 이 목록이 아님
+    {"RESULT": {"OIL": [None, {"PRODCD": "D047", "PRICE": "1500"}]}},  # 항목이 객체가 아님
     {"RESULT": {"OIL": [{"PRODCD": "B027", "PRICE": "0"}, {"PRODCD": "D047", "PRICE": "1500"}]}},
 ])
 def test_parse_rejects_bad_responses(body):
@@ -142,3 +145,23 @@ def test_parse_text_rejects_html_error_page():
 
     with pytest.raises(FuelPriceError):
         parse_response_text("인증키가 유효하지 않습니다")
+
+
+@pytest.mark.asyncio
+async def test_refresh_loop_survives_unexpected_errors():
+    """파서 밖의 예상 못 한 오류가 나도 갱신 루프가 멈추지 않고 다음에 다시 받는다."""
+    import asyncio
+
+    clock = Clock()
+    src = FakeSource(RuntimeError("boom"), _prices(1853.48, 1840.88))
+    svc = FuelPriceService(src, DEFAULTS, clock, refresh_hours=1, retry_minutes=0)
+    task = asyncio.create_task(svc.run_forever(check_seconds=0.01))
+    try:
+        for _ in range(100):
+            await asyncio.sleep(0.01)
+            if src.calls >= 2:
+                break
+    finally:
+        task.cancel()
+    assert src.calls >= 2
+    assert svc.unit_prices() == {G: 1853.48, D: 1840.88}

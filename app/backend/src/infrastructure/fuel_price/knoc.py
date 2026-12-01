@@ -29,10 +29,15 @@ def parse_avg_all_price(body: dict) -> FetchedPrices:
         rows = body["RESULT"]["OIL"]
     except (KeyError, TypeError) as e:
         raise FuelPriceError(f"한국석유공사 응답 형식이 다릅니다: {str(body)[:200]}") from e
+    # 형식이 틀리면 모두 FuelPriceError 로: 서비스가 지금 가격을 유지하고 다시 시도한다
+    if not isinstance(rows, list):
+        raise FuelPriceError(f"한국석유공사 응답의 OIL이 목록이 아닙니다: {str(rows)[:200]}")
 
     prices: dict[FuelType, float] = {}
     trade_date: date | None = None
     for row in rows:
+        if not isinstance(row, dict):
+            raise FuelPriceError(f"한국석유공사 응답의 OIL 항목 형식이 다릅니다: {str(row)[:200]}")
         fuel = PRODUCT_CODES.get(str(row.get("PRODCD", "")).strip())
         if fuel is None:
             continue

@@ -87,7 +87,12 @@ class FuelPriceService:
     async def run_forever(self, check_seconds: float = 60.0) -> None:
         """서버가 켜져 있는 동안 주기적으로 확인해 refresh_hours 마다 갱신한다."""
         while True:
-            await self.refresh()
+            try:
+                await self.refresh()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001 - 예상 못 한 오류에도 갱신 루프는 멈추지 않는다 (retry_minutes 뒤 다시)
+                logger.exception("주유 단가 갱신 중 예상 못 한 오류 (지금 값 유지)")
             await asyncio.sleep(check_seconds)
 
 
