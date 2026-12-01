@@ -12,6 +12,8 @@ export interface DonePanelProps {
   /** 로봇이 보고한 최종 주유 금액·주유량 (보고가 없으면 null) */
   dispensed?: number | null;
   liters?: number | null;
+  /** 리터 계산에 쓴 단가 안내 */
+  priceNote?: string | null;
 }
 
 type Receipt = 'phone' | 'none';
@@ -22,7 +24,7 @@ const RECEIPTS: { key: Receipt; label: string; note: string }[] = [
 ];
 
 /** 6 · 완료. 출발 안내는 로봇의 분리 완료 보고가 있을 때만. */
-export function DonePanel({ amount, fuelType, robotConfirmed, dispensed = null, liters = null }: DonePanelProps) {
+export function DonePanel({ amount, fuelType, robotConfirmed, dispensed = null, liters = null, priceNote = null }: DonePanelProps) {
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const chosen = RECEIPTS.find((r) => r.key === receipt);
   return (
@@ -47,7 +49,7 @@ export function DonePanel({ amount, fuelType, robotConfirmed, dispensed = null, 
         <p className={styles.lead}>이용해 주셔서 감사합니다.</p>
 
         <div style={{ marginTop: 40 }}>
-          <Figures fuelType={fuelType} paid={amount} dispensed={dispensed} liters={liters} mock />
+          <Figures fuelType={fuelType} paid={amount} dispensed={dispensed} liters={liters} mock priceNote={priceNote} />
         </div>
 
         <div role="group" aria-labelledby="k-receipt" className={styles.group} style={{ marginTop: 36 }}>

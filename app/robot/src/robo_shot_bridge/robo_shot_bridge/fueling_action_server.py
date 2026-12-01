@@ -123,13 +123,19 @@ class FuelingSequencer(Node):
         except StepFailed as e:
             current = feedback.step_index
             result.success, result.failed_step, result.error_code = False, current, e.code
-            # 정지·취소돼도 그때까지 주유한 양은 남긴다 (누적값이라 줄지 않음)
+            # 정지·취소돼도 그때까지 주유한 양은 남긴다. 셋 다 누적값이라 최댓값이 실제 주유량이다:
+            # result = 6단계가 끝나며 확정된 값 (늦게 도착한 피드백이 이보다 작을 수 있다)
+            # feedback = 마지막 피드백, partial = 실패한 동작이 돌려준 정지 시점 값
             partial = e.partial
             result.dispensed_amount = max(
-                int(feedback.dispensed_amount), int(getattr(partial, "dispensed_amount", 0) or 0)
+                int(result.dispensed_amount),
+                int(feedback.dispensed_amount),
+                int(getattr(partial, "dispensed_amount", 0) or 0),
             )
             result.dispensed_liters = max(
-                float(feedback.dispensed_liters), float(getattr(partial, "dispensed_liters", 0.0) or 0.0)
+                float(result.dispensed_liters),
+                float(feedback.dispensed_liters),
+                float(getattr(partial, "dispensed_liters", 0.0) or 0.0),
             )
             result.message = f"{current}단계 {feedback.step}: {e}"
             if e.code == "CANCELED" and goal_handle.is_cancel_requested:

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -72,7 +72,17 @@ class RobotTaskResponse(BaseModel):
     line_num: int | None = Field(None, description="주유 라인(1 또는 2)")
     fuel_type: str | None = Field(None, description="휘발유 | 경유")
     amount: int | None = Field(None, description="결제 금액(원)")
-    unit_price: float | None = Field(None, description="모의 주유 단가(원/L). 실제 가격 아님")
+    unit_price: float | None = Field(None, description="모의 주유 단가(원/L). 한국석유공사 전국 평균 판매가 (없으면 기본값)")
+
+
+class FuelPriceResponse(BaseModel):
+    success: bool
+    message: str = Field("", description="마지막 갱신 실패 이유 (지금 값은 그대로 씀)")
+    gasoline: float = Field(..., description="휘발유 단가(원/L)")
+    diesel: float = Field(..., description="경유 단가(원/L)")
+    source: str = Field(..., description="knoc(한국석유공사 전국 평균 판매가) | default(설정 기본값)")
+    trade_date: date | None = Field(None, description="가격 기준일")
+    fetched_at: datetime | None = Field(None, description="마지막으로 받은 시각")
 
 
 class RobotActionCreateRequest(BaseModel):

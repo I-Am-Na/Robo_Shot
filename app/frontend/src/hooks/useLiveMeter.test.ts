@@ -50,3 +50,35 @@ it('shows the reported value as-is when not fueling', () => {
   rerender({ v: null });
   expect(result.current).toBeNull();
 });
+
+it('rises smoothly with jittery report timing: no stalls between reports', () => {
+  // 실제 주유: 초당 3,400원 일정. 보고는 0.6~1.4초 간격으로 흔들리며 도착
+  const RATE = 3400;
+  const { result, rerender } = renderHook(({ v }) => useLiveMeter(v, true, 100000), { initialProps: { v: 0 } });
+  const gaps = [600, 1400, 700, 1300, 900, 1100, 600, 1400, 1000, 1000];
+  let truth = 0;
+  let prevShown = result.current!;
+  let maxStallMs = 0;
+  let stall = 0;
+  gaps.forEach((gap, i) => {
+    for (let t = 0; t < gap; t += 16) {
+      act(() => frame(16));
+      const v = result.current!;
+      stall = v > prevShown ? 0 : stall + 16;
+      if (i >= 2) maxStallMs = Math.max(maxStallMs, stall); // 속도를 알고 난 뒤부터
+      prevShown = v;
+    }
+    truth += (RATE * gap) / 1000;
+    rerender({ v: Math.floor(truth) });
+  });
+  // 속도를 안 뒤로는 숫자가 멈춰 있는 시간이 0.1초를 넘지 않는다 (보고가 1.4초 늦어도)
+  expect(maxStallMs).toBeLessThanOrEqual(100);
+  // 마지막 2초 동안 화면 속도가 실제 속도와 ±20% 안
+  const start = result.current!;
+  run(1000);
+  rerender({ v: Math.floor(truth + RATE) });
+  run(1000);
+  const speed = (result.current! - start) / 2;
+  expect(speed).toBeGreaterThan(RATE * 0.8);
+  expect(speed).toBeLessThan(RATE * 1.2);
+});

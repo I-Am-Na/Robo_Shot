@@ -89,3 +89,14 @@ export interface RobotAction {
 export interface RobotActionListResponse extends BaseResponse {
   actions: RobotAction[];
 }
+
+/** GET /fuel-prices: 모의 주유에 쓰는 단가 (한국석유공사 전국 평균 판매가, 1시간마다 갱신) */
+export interface FuelPriceResponse extends BaseResponse {
+  gasoline: number;
+  diesel: number;
+  /** knoc(한국석유공사 전국 평균 판매가) | default(설정 기본값) */
+  source: string;
+  /** 가격 기준일 YYYY-MM-DD */
+  trade_date: string | null;
+  fetched_at: string | null;
+}
