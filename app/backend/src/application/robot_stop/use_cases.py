@@ -56,10 +56,7 @@ class RequestStopUseCase:
     async def execute(self, line_num: int, car_num: str | None) -> RobotStopDetail:
         try:
             now = self._clock()
-            stop = await self._uow.robot_stops.find_active()
-            if stop is None:
-                stop = RobotStop(line_num=line_num, car_num=car_num, requested_at=now)
-                await self._uow.robot_stops.add(stop)
+            stop = await self._uow.robot_stops.get_or_create_active(RobotStop(line_num=line_num, car_num=car_num, requested_at=now))
             # 관리자도 바로 알 수 있게 긴급 호출을 같은 트랜잭션에서
             await raise_alert(self._uow, now, RaiseAlertInput(
                 kind=KIND_EMERGENCY, line_num=line_num, car_num=car_num, message="화면 긴급 정지 요청",
@@ -99,13 +96,37 @@ class ReleaseStopUseCase:
         self._uow = uow
         self._clock = clock
 
-    async def execute(self) -> RobotStopDetail:
+    async def execute(self, stop_id: int) -> RobotStopDetail:
         try:
             stop = await self._uow.robot_stops.find_active()
             if stop is None:
                 raise RobotStopNotFoundError()
+            if stop.id != stop_id:
+                raise RobotStopNotFoundError(stop_id)
+            stop = await self._uow.robot_stops.get(stop_id)
+            if stop is None or not stop.is_active:
+                raise RobotStopNotFoundError(stop_id)
             stop.release(self._clock())
             await self._uow.robot_stops.save(stop)
+            await self._uow.commit()
+        except Exception:
+            await self._uow.rollback()
+            raise
+        return detail(stop)
+
+
+class ReportResetUseCase:
+    def __init__(self, uow: UnitOfWork):
+        self._uow = uow
+
+    async def execute(self, stop_id: int, success: bool) -> RobotStopDetail:
+        try:
+            stop = await self._uow.robot_stops.get(stop_id)
+            if stop is None or stop.is_active:
+                raise RobotStopNotFoundError(stop_id)
+            if success:
+                stop.reset_pending = False
+                await self._uow.robot_stops.save(stop)
             await self._uow.commit()
         except Exception:
             await self._uow.rollback()

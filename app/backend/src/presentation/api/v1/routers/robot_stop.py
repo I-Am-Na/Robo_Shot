@@ -16,6 +16,7 @@ from src.application.robot_stop.use_cases import (
     AckStopUseCase,
     GetActiveStopUseCase,
     ReleaseStopUseCase,
+    ReportResetUseCase,
     RequestStopUseCase,
     RobotStopDetail,
 )
@@ -23,6 +24,7 @@ from src.core.dependencies import (
     get_ack_stop_use_case,
     get_active_stop_use_case,
     get_release_stop_use_case,
+    get_report_reset_use_case,
     get_request_stop_use_case,
 )
 from src.domain.robot_stop.exceptions import RobotStopAlreadyReleased, RobotStopNotFoundError
@@ -71,10 +73,21 @@ async def ack_stop(stop_id: int, body: RobotStopAckRequest, use_case: AckStopUse
 
 
 @router.post("/robot/stop/release", response_model=RobotStopResponse)
-async def release_stop(use_case: ReleaseStopUseCase = Depends(get_release_stop_use_case)):
+async def release_stop(stop_id: int, use_case: ReleaseStopUseCase = Depends(get_release_stop_use_case)):
     try:
-        stop = await use_case.execute()
+        stop = await use_case.execute(stop_id)
     except RobotStopNotFoundError as exc:
         return _error(404, str(exc))
     logger.warning("긴급 정지 해제 #%s (관리자)", stop.id)
+    return _ok(stop)
+
+
+@router.put("/robot/stop/{stop_id}/reset", response_model=RobotStopResponse)
+async def report_reset(stop_id: int, success: bool = True, use_case: ReportResetUseCase = Depends(get_report_reset_use_case)):
+    try:
+        stop = await use_case.execute(stop_id, success)
+    except RobotStopNotFoundError as exc:
+        return _error(404, str(exc))
+    if not success:
+        logger.warning("로봇 정지 해제 응답 시간 초과 #%s", stop_id)
     return _ok(stop)

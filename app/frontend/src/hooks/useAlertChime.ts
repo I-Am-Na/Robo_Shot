@@ -15,8 +15,8 @@ export function useAlertChime(alerts: Alert[] | null, enabled = true) {
     const prev = seen.current;
     seen.current = keys;
     if (prev === null || !enabled) return;
-    const fresh = [...keys].some((k) => !prev.has(k));
-    if (fresh) chime(alerts.some((a) => a.status === 'open' && a.kind !== 'help'));
+    const fresh = alerts.filter((a) => a.status === 'open' && !prev.has(`${a.id}:${a.kind}`));
+    if (fresh.length) chime(fresh.some((a) => a.kind !== 'help'));
   }, [alerts, enabled]);
 }
 

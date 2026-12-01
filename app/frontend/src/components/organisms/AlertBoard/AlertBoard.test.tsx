@@ -6,11 +6,11 @@ const base: Alert = {
   id: 1, kind: 'help', line_num: 1, car_num: '11가1111', message: null, status: 'open',
   created_at: '2026-12-01T13:00:00', acknowledged_at: null, resolved_at: null,
 };
-const NOW = new Date('2026-12-01T13:03:10').getTime();
+const NOW = new Date('2026-12-01T13:03:10+09:00').getTime();
 
-it('renders nothing when there are no alerts', () => {
-  const { container } = render(<AlertBoard alerts={[]} now={NOW} onAcknowledge={vi.fn()} onResolve={vi.fn()} />);
-  expect(container).toBeEmptyDOMElement();
+it('keeps an empty live status when there are no alerts', () => {
+  render(<AlertBoard alerts={[]} now={NOW} onAcknowledge={vi.fn()} onResolve={vi.fn()} />);
+  expect(screen.getByRole('status')).toBeEmptyDOMElement();
 });
 
 it('shows kind, line, elapsed time and lets admin acknowledge / resolve', () => {

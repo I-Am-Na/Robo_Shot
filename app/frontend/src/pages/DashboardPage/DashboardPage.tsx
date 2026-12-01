@@ -43,9 +43,12 @@ export function DashboardPage() {
   const [alerts, setAlerts] = useState<Alert[] | null>(null);
   const [alertNow, setAlertNow] = useState(() => Date.now());
   const [alertBusy, setAlertBusy] = useState<number | null>(null);
+  const alertsSeq = useRef(0);
   const pollAlerts = useCallback(() => {
+    const seq = ++alertsSeq.current;
     listActiveAlerts()
       .then((list) => {
+        if (seq !== alertsSeq.current) return;
         setAlerts(list);
         setAlertNow(Date.now());
       })
@@ -57,16 +60,19 @@ export function DashboardPage() {
   // ---- 화면 긴급 정지 ----
   const [robotStop, setRobotStop] = useState<RobotStop | null>(null);
   const [releasing, setReleasing] = useState(false);
+  const stopSeq = useRef(0);
   const pollStop = useCallback(() => {
+    const seq = ++stopSeq.current;
     getActiveStop()
-      .then(setRobotStop)
+      .then((stop) => { if (seq === stopSeq.current) setRobotStop(stop); })
       .catch(() => undefined);
   }, []);
   usePolling(pollStop, ALERT_POLL_MS);
   const release = async () => {
+    if (!robotStop) return;
     setReleasing(true);
     try {
-      await releaseStop();
+      await releaseStop(robotStop.id);
     } catch {
       // 이미 해제됨 등: 다음 조회에서 맞춰진다
     } finally {
@@ -148,7 +154,7 @@ export function DashboardPage() {
 
   return (
     <section className={styles.page}>
-      <RobotStopBanner stop={robotStop} releasing={releasing} onRelease={() => void release()} />
+      <RobotStopBanner key={robotStop?.id} stop={robotStop} releasing={releasing} onRelease={() => void release()} />
       <AlertBoard
         alerts={alerts ?? []}
         now={alertNow}

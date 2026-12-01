@@ -27,6 +27,7 @@ class RobotStop:
     message: str | None = None  # 로봇 응답 메시지
     acked_at: datetime | None = None
     released_at: datetime | None = None
+    reset_pending: bool = False
     id: int | None = None
 
     @property
@@ -47,5 +48,6 @@ class RobotStop:
     def release(self, now: datetime) -> None:
         if not self.is_active:
             raise RobotStopAlreadyReleased(self.id)
+        self.reset_pending = True
         self.status = RELEASED
         self.released_at = now

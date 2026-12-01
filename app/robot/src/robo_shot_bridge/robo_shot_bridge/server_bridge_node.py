@@ -16,7 +16,7 @@
 
 파라미터
   server_url     (string, 기본 http://localhost:8000)
-  poll_interval  (double, 초, 기본 0.5. 긴급 정지가 이 간격 안에 전달된다)
+  poll_interval  (double, 초, 기본 조회 주기 0.5. 통신 및 콜백 지연에 따라 정지 전달은 더 오래 걸릴 수 있다)
   action_name    (string, 기본 fueling)
 """
 
@@ -67,6 +67,7 @@ class ServerBridgeNode(Node):
         except ServerError as e:
             self.get_logger().warn(str(e), throttle_duration_sec=10.0)
             task = None
+        self._expire_call()
         if task is not None:
             self._handle_stop(task)
 
@@ -93,7 +94,7 @@ class ServerBridgeNode(Node):
 
     # --- 긴급 정지 ---
 
-    def _handle_stop(self, task: RobotTask) -> None:
+    def _expire_call(self) -> None:
         now = time.monotonic()
         expired = self._stop.expire(now)
         if expired is not None:
@@ -104,7 +105,13 @@ class ServerBridgeNode(Node):
                 self._ack_stop(call_id, False, msg)
             else:
                 self.get_logger().warn(f"reset #{call_id}: 응답 없음, 다시 시도합니다.")
-        call = self._stop.next_call(task.stop, task.stop_id, task.reset_id, now)
+                try:
+                    self._server.report_reset_timeout(call_id)
+                except ServerError as e:
+                    self.get_logger().warn(f"reset #{call_id} 시간 초과 보고 실패: {e}")
+
+    def _handle_stop(self, task: RobotTask) -> None:
+        call = self._stop.next_call(task.stop, task.stop_id, task.reset_id, time.monotonic())
         if call == "stop":
             self._call_stop(int(task.stop_id))
         elif call == "reset":

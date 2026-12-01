@@ -61,6 +61,7 @@ async def get_robot_task(use_case: GetRobotTaskUseCase = Depends(get_robot_task_
         unit_price=task.unit_price,
         stop=task.stop,
         stop_id=task.stop_id,
+        reset_id=task.reset_id,
     )
 
 

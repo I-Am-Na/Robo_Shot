@@ -117,11 +117,11 @@ class StopControl:
         if self.in_flight:
             return None
         if self.pending_ack is not None:
-            ack_id, ack_ok, _ = self.pending_ack
+            ack_id, _, _ = self.pending_ack
             if not stop or stop_id != ack_id:
                 self.pending_ack = None  # 서버가 그 정지를 더 이상 요구하지 않음 (해제됐거나 새 정지)
-            elif ack_ok or not self._retry_due(stop_id, now):
-                return "stop_ack"  # 결과 보고만 다시 (실패였고 재시도 때가 됐으면 아래에서 정지를 다시 부름)
+            else:
+                return "stop_ack"  # 결과 보고만 다시
         if stop:
             if stop_id is None or stop_id == self.confirmed_id:
                 return None

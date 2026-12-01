@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum, Float, ForeignKey, Integer, SmallInteger, String
+from sqlalchemy import Boolean, Computed, DateTime, Enum, Float, ForeignKey, Integer, SmallInteger, String
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from src.domain.car.value_objects import FuelType
@@ -78,6 +78,9 @@ class RobotStopModel(Base):
 
     __tablename__ = "robot_stop"
 
+    reset_pending: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="0")
+    active_slot: Mapped[int | None] = mapped_column(SmallInteger, Computed("CASE WHEN status IN ('requested','confirmed','failed') THEN 1 END"), unique=True)
+
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     line_num: Mapped[int] = mapped_column(SmallInteger, nullable=False, comment="요청한 라인(1 또는 2)")
     car_num: Mapped[str | None] = mapped_column(String(20), nullable=True, comment="그때 차량번호")
@@ -94,6 +97,8 @@ class AlertModel(Base):
     """관리자 호출. 라인마다 진행 중(open·acknowledged)은 1건."""
 
     __tablename__ = "alert"
+
+    active_line: Mapped[int | None] = mapped_column(SmallInteger, Computed("CASE WHEN status IN ('open','acknowledged') THEN line_num END"), unique=True)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     kind: Mapped[str] = mapped_column(String(20), nullable=False, comment="help | emergency | fault")

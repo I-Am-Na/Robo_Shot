@@ -16,7 +16,7 @@ export interface AlertBoardProps {
 }
 
 function ago(iso: string, now: number): string {
-  const t = new Date(iso).getTime();
+  const t = new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso) ? iso : iso + '+09:00').getTime();
   if (Number.isNaN(t)) return '';
   const s = Math.max(0, Math.round((now - t) / 1000));
   if (s < 60) return `${s}초 전`;
@@ -26,12 +26,16 @@ function ago(iso: string, now: number): string {
 
 /** 대시보드 맨 위: 관리자 호출. 알림이 없으면 아무것도 그리지 않는다. */
 export function AlertBoard({ alerts, now, busyId = null, onAcknowledge, onResolve }: AlertBoardProps) {
-  if (alerts.length === 0) return null;
   const openCount = alerts.filter((a) => a.status === 'open').length;
 
+  const summary = alerts.map((a) =>
+    `${a.line_num}번 라인 ${ALERT_KIND_LABEL[a.kind]} ${a.status === 'open' ? '확인 안 함' : '확인함'}`
+  ).join(', ');
+
   return (
-    <section className={styles.board} aria-label="관리자 호출" role="region">
-      <header className={styles.head}>
+    <section className={alerts.length ? styles.board : styles.srOnly} aria-label="관리자 호출">
+      <div role="status" className={styles.srOnly}>{summary}</div>
+      <header className={styles.head} hidden={!alerts.length}>
         <span className={styles.title}>관리자 호출</span>
         <span className={styles.count}>
           {openCount > 0 ? `확인 안 함 ${openCount}건` : '모두 확인함'} · 전체 {alerts.length}건

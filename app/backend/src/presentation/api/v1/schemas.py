@@ -74,6 +74,7 @@ class RobotTaskResponse(BaseModel):
     amount: int | None = Field(None, description="결제 금액(원)")
     unit_price: float | None = Field(None, description="모의 주유 단가(원/L). 한국석유공사 전국 평균 판매가 (없으면 기본값)")
     stop: bool = Field(False, description="true면 화면 긴급 정지 중: /robo_shot/robot/stop 호출 후 PUT /robot/stop/{stop_id}/ack")
+    reset_id: int | None = None
     stop_id: int | None = Field(None, description="정지 요청 id (stop=true 일 때)")
 
 

@@ -31,6 +31,7 @@ from src.application.robot_stop.use_cases import (
     AckStopUseCase,
     GetActiveStopUseCase,
     ReleaseStopUseCase,
+    ReportResetUseCase,
     RequestStopUseCase,
 )
 from src.application.fuel_price.service import FuelPriceService
@@ -128,6 +129,10 @@ def get_request_stop_use_case(session: AsyncSession = Depends(get_session)) -> R
 
 def get_ack_stop_use_case(session: AsyncSession = Depends(get_session)) -> AckStopUseCase:
     return AckStopUseCase(SqlAlchemyUnitOfWork(session), clock=now_local)
+
+
+def get_report_reset_use_case(session: AsyncSession = Depends(get_session)) -> ReportResetUseCase:
+    return ReportResetUseCase(SqlAlchemyUnitOfWork(session))
 
 
 def get_release_stop_use_case(session: AsyncSession = Depends(get_session)) -> ReleaseStopUseCase:

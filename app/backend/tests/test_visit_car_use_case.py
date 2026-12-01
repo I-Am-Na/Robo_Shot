@@ -106,7 +106,9 @@ class InMemoryAlertRepository(AlertRepository):
     def __init__(self):
         self.items: dict[int, Alert] = {}
 
-    async def add(self, alert: Alert) -> Alert:
+    async def get_or_create_active(self, alert: Alert) -> Alert:
+        if current := await self.find_active_by_line(alert.line_num):
+            return current
         alert.id = len(self.items) + 1
         self.items[alert.id] = alert
         return alert
@@ -139,7 +141,9 @@ class InMemoryRobotStopRepository(RobotStopRepository):
     def __init__(self):
         self.items: dict[int, RobotStop] = {}
 
-    async def add(self, stop: RobotStop) -> RobotStop:
+    async def get_or_create_active(self, stop: RobotStop) -> RobotStop:
+        if current := await self.find_active():
+            return current
         stop.id = len(self.items) + 1
         self.items[stop.id] = stop
         return stop
@@ -150,6 +154,10 @@ class InMemoryRobotStopRepository(RobotStopRepository):
     async def save(self, stop: RobotStop) -> RobotStop:
         self.items[stop.id] = stop
         return stop
+
+    async def pending_reset_id(self) -> int | None:
+        latest = self.items.get(max(self.items, default=0))
+        return latest.id if latest and latest.reset_pending else None
 
     async def find_active(self) -> RobotStop | None:
         rows = [s for s in self.items.values() if s.status in STOP_ACTIVE]

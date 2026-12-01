@@ -195,12 +195,14 @@ def test_unsent_ack_is_dropped_when_server_no_longer_asks_for_that_stop():
     assert s2.pending_ack is None
 
 
-def test_unsent_failure_ack_is_resent_until_retry_time_then_stop_is_called_again():
+def test_unsent_failure_ack_is_resent_until_delivered_then_stop_is_called_again():
     s = StopControl(retry_s=3.0)
     _stop(s, 1, False, 0.0)
     s.keep_ack(1, False, "정지 서비스가 없습니다")
     assert s.next_call(True, 1, None, 1.0) == "stop_ack"  # 재시도 전까지는 실패 보고만 다시
-    assert s.next_call(True, 1, None, 3.5) == "stop"  # 재시도 때가 되면 정지를 다시 부름 (새 결과가 보고됨)
+    assert s.next_call(True, 1, None, 3.5) == "stop_ack"
+    s.ack_done(1)
+    assert s.next_call(True, 1, None, 3.6) == "stop"
 
 
 def test_ack_done_for_other_stop_keeps_pending():

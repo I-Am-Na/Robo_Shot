@@ -16,6 +16,7 @@ export interface EmergencyPanelProps {
   /** 관리자 호출 상태: none(아직) | open(알림 감) | acknowledged(관리자 확인) */
   adminStatus?: 'none' | 'open' | 'acknowledged';
   /** 개발 모드: 정지 상태 해제 */
+  onRetry?: () => void;
   onRelease?: () => void;
 }
 
@@ -43,6 +44,7 @@ export function EmergencyPanel({
   stopMessage = null,
   onCallAdmin,
   adminStatus = 'none',
+  onRetry,
   onRelease,
 }: EmergencyPanelProps) {
   return (
@@ -96,6 +98,7 @@ export function EmergencyPanel({
         >
           {ADMIN_LABEL[adminStatus]}
         </button>
+        {onRetry && <button type="button" onClick={onRetry}>정지 요청 다시 보내기</button>}
         {onRelease && (
           <button type="button" className={styles.devBtn} onClick={onRelease}>
             정지 해제 (개발 모드)

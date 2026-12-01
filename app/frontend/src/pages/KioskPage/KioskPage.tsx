@@ -94,9 +94,16 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
   // sending: 이 화면에서 누르고 서버 응답 전 / send-failed: 서버에 보내지 못함 (현장 비상 정지 필요)
   const [localStop, setLocalStop] = useState<'none' | 'sending' | 'send-failed'>('none');
   const [robotStop, setRobotStop] = useState<RobotStop | null>(null);
+  const stopSeq = useRef(0);
+  const [requestedStop, setRequestedStop] = useState<{ id: number; line: LineNum } | null>(null);
   const pollStop = useCallback(() => {
+    const seq = ++stopSeq.current;
     getActiveStop()
-      .then(setRobotStop)
+      .then((stop) => {
+        if (seq !== stopSeq.current) return;
+        setRobotStop(stop);
+        setRequestedStop((request) => request?.id === stop?.id ? request : null);
+      })
       .catch(() => undefined);
   }, []);
   usePolling(pollStop, STOP_POLL_MS);
@@ -104,7 +111,7 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
   const emergency =
     localStop !== 'none' ||
     (robotStop !== null &&
-      (robotStop.line_num === lineNum || cars.some((c) => c.line_num === lineNum && c.status === 'paid')));
+      (requestedStop?.line === lineNum || robotStop.line_num === lineNum || cars.some((c) => c.line_num === lineNum && c.status === 'paid')));
   const [voiceReady, setVoiceReady] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const voiceRef = useRef(voiceReady);
@@ -240,7 +247,10 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
   const pressEmergency = async () => {
     setLocalStop('sending'); // 화면은 바로 긴급 정지로
     try {
-      setRobotStop(await requestStop(lineNum, car?.car_num ?? null));
+      const stop = await requestStop(lineNum, car?.car_num ?? null);
+      ++stopSeq.current;
+      setRequestedStop({ id: stop.id, line: lineNum });
+      setRobotStop(stop);
       setLocalStop('none'); // 이후는 서버 상태(로봇 응답)로 표시
     } catch {
       setLocalStop('send-failed');
@@ -249,7 +259,15 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
     }
   };
   const devRelease = async () => {
-    await releaseStop().catch(() => undefined);
+    if (!robotStop) return;
+    try {
+      await releaseStop(robotStop.id);
+    } catch {
+      showToast('정지 해제에 실패했습니다. 정지 상태를 확인하고 다시 시도하세요.');
+      return;
+    }
+    ++stopSeq.current;
+    setRequestedStop(null);
     setLocalStop('none');
     setRobotStop(null);
   };
@@ -360,7 +378,8 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
           stopMessage={robotStop?.message ?? null}
           onCallAdmin={() => void callAdmin('emergency')}
           adminStatus={adminStatus}
-          onRelease={DEV ? () => void devRelease() : undefined}
+          onRetry={localStop === 'send-failed' ? () => void pressEmergency() : undefined}
+          onRelease={DEV && robotStop ? () => void devRelease() : undefined}
         />
       );
       break;

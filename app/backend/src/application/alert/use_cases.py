@@ -31,11 +31,6 @@ def detail(a: Alert) -> AlertDetail:
 
 async def raise_alert(uow: UnitOfWork, now: datetime, data: RaiseAlertInput) -> Alert:
     """알림 만들기 (커밋은 부른 쪽이). 같은 라인에 진행 중 알림이 있으면 그것을 갱신해 돌려준다."""
-    current = await uow.alerts.find_active_by_line(data.line_num)
-    if current is not None:
-        if current.merge(data.kind, data.car_num, data.message):
-            await uow.alerts.save(current)
-        return current
     alert = Alert(
         kind=data.kind,
         line_num=data.line_num,
@@ -43,8 +38,10 @@ async def raise_alert(uow: UnitOfWork, now: datetime, data: RaiseAlertInput) -> 
         message=data.message,
         created_at=now,
     )
-    await uow.alerts.add(alert)
-    return alert
+    current = await uow.alerts.get_or_create_active(alert)
+    if current.merge(data.kind, data.car_num, data.message):
+        await uow.alerts.save(current)
+    return current
 
 
 class RaiseAlertUseCase:

@@ -1,4 +1,5 @@
 from sqlalchemy import delete, select, update
+from sqlalchemy.dialects.mysql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domain.alert.entities import ACTIVE_STATUSES, Alert
@@ -178,15 +179,16 @@ class SqlAlchemyAlertRepository(AlertRepository):
     def __init__(self, session: AsyncSession):
         self._session = session
 
-    async def add(self, alert: Alert) -> Alert:
-        row = AlertModel(**{f: getattr(alert, f) for f in _ALERT_FIELDS})
-        self._session.add(row)
-        await self._session.flush()
-        alert.id = row.id
-        return alert
+    async def get_or_create_active(self, alert: Alert) -> Alert:
+        stmt = insert(AlertModel).values(**{f: getattr(alert, f) for f in _ALERT_FIELDS})
+        await self._session.execute(stmt.on_duplicate_key_update(id=AlertModel.id))
+        row = (await self._session.scalars(
+            select(AlertModel).where(AlertModel.active_line == alert.line_num).with_for_update()
+        )).one()
+        return _to_alert(row)
 
     async def get(self, alert_id: int) -> Alert | None:
-        row = await self._session.get(AlertModel, alert_id)
+        row = await self._session.get(AlertModel, alert_id, with_for_update=True, populate_existing=True)
         return _to_alert(row) if row is not None else None
 
     async def save(self, alert: Alert) -> Alert:
@@ -219,7 +221,7 @@ class SqlAlchemyAlertRepository(AlertRepository):
         return (await self._session.execute(delete(AlertModel))).rowcount
 
 
-_STOP_FIELDS = ("line_num", "car_num", "status", "message", "requested_at", "acked_at", "released_at")
+_STOP_FIELDS = ("line_num", "car_num", "status", "message", "requested_at", "acked_at", "released_at", "reset_pending")
 
 
 def _to_stop(row: RobotStopModel) -> RobotStop:
@@ -230,15 +232,16 @@ class SqlAlchemyRobotStopRepository(RobotStopRepository):
     def __init__(self, session: AsyncSession):
         self._session = session
 
-    async def add(self, stop: RobotStop) -> RobotStop:
-        row = RobotStopModel(**{f: getattr(stop, f) for f in _STOP_FIELDS})
-        self._session.add(row)
-        await self._session.flush()
-        stop.id = row.id
-        return stop
+    async def get_or_create_active(self, stop: RobotStop) -> RobotStop:
+        stmt = insert(RobotStopModel).values(**{f: getattr(stop, f) for f in _STOP_FIELDS})
+        await self._session.execute(stmt.on_duplicate_key_update(id=RobotStopModel.id))
+        row = (await self._session.scalars(
+            select(RobotStopModel).where(RobotStopModel.active_slot == 1).with_for_update()
+        )).one()
+        return _to_stop(row)
 
     async def get(self, stop_id: int) -> RobotStop | None:
-        row = await self._session.get(RobotStopModel, stop_id)
+        row = await self._session.get(RobotStopModel, stop_id, with_for_update=True, populate_existing=True)
         return _to_stop(row) if row is not None else None
 
     async def save(self, stop: RobotStop) -> RobotStop:
@@ -257,6 +260,11 @@ class SqlAlchemyRobotStopRepository(RobotStopRepository):
         )
         row = await self._session.scalar(stmt)
         return _to_stop(row) if row is not None else None
+
+    async def pending_reset_id(self) -> int | None:
+        # A newer stop supersedes any earlier reset command.
+        row = await self._session.scalar(select(RobotStopModel).order_by(RobotStopModel.id.desc()).limit(1))
+        return row.id if row and row.reset_pending else None
 
     async def delete_all(self) -> int:
         return (await self._session.execute(delete(RobotStopModel))).rowcount

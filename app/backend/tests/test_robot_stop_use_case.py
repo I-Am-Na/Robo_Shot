@@ -7,6 +7,7 @@ from src.application.robot_stop.use_cases import (
     AckStopUseCase,
     GetActiveStopUseCase,
     ReleaseStopUseCase,
+    ReportResetUseCase,
     RequestStopUseCase,
 )
 from src.domain.car.value_objects import FuelType
@@ -73,9 +74,15 @@ async def test_robot_confirms_then_admin_releases_and_fueling_task_returns():
     acked = await ack.execute(stop.id, True, "로봇 move_stop 응답 확인")
     assert acked.status == "confirmed" and acked.acked_at is not None
 
-    released = await release.execute()
+    released = await release.execute(stop.id)
     assert released.status == "released" and released.released_at is not None
     assert await get_active.execute() is None
+    task = await _robot_uc(s).execute()
+    assert task.reset_id == stop.id and not task.start
+    report = ReportResetUseCase(s.uow)
+    await report.execute(stop.id, False)
+    assert (await _robot_uc(s).execute()).reset_id == stop.id
+    await report.execute(stop.id, True)
     task = await _robot_uc(s).execute()
     assert task.stop is False and task.start is True  # 해제 후에는 다시 평소 polling
 
@@ -101,11 +108,11 @@ async def test_errors_unknown_stop_release_without_stop_and_ack_after_release():
     s = await _fueling_station()
     request, ack, release, _ = _ucs(s)
     with pytest.raises(RobotStopNotFoundError):
-        await release.execute()
+        await release.execute(999)
     with pytest.raises(RobotStopNotFoundError):
         await ack.execute(999, True, None)
     stop = await request.execute(1, None)
-    await release.execute()
+    await release.execute(stop.id)
     with pytest.raises(RobotStopAlreadyReleased):
         await ack.execute(stop.id, True, None)
 
@@ -115,8 +122,11 @@ async def test_new_stop_after_release_is_a_new_record():
     s = await _fueling_station()
     request, _, release, _ = _ucs(s)
     a = await request.execute(1, None)
-    await release.execute()
+    await release.execute(a.id)
     b = await request.execute(1, None)
+    with pytest.raises(RobotStopNotFoundError):
+        await release.execute(a.id)
+    assert (await s.uow.robot_stops.find_active()).id == b.id
     assert b.id != a.id and b.status == "requested"
 
 

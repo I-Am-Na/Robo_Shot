@@ -76,6 +76,9 @@ class ServerClient:
         """긴급 정지 결과 보고: /robo_shot/robot/stop 서비스의 success·message 그대로."""
         self._request("PUT", f"/robot/stop/{int(stop_id)}/ack", {"stopped": stopped, "message": (message or "")[:255]})
 
+    def report_reset_timeout(self, stop_id: int) -> None:
+        self._request("PUT", f"/robot/stop/{int(stop_id)}/reset?success=false", {})
+
     def ack_reset(self, stop_id: int) -> None:
         """해제 후 /robo_shot/robot/reset 을 마쳤다고 보고 → 서버가 다시 주유를 내준다."""
         self._request("PUT", f"/robot/stop/{int(stop_id)}/reset", {})
