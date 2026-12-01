@@ -42,7 +42,17 @@ const ERROR_MESSAGES: Record<string, string> = {
   network: '음성 인식 서버에 연결할 수 없습니다 (인터넷 필요).',
 };
 
+/** stopListening()으로 듣기를 취소했을 때. 인식 실패가 아니므로 '다시 말해 주세요'로 처리하지 않는다. */
+export class ListenCanceledError extends Error {
+  constructor() {
+    super('듣기를 취소했습니다.');
+    this.name = 'ListenCanceledError';
+  }
+}
+
 let current: Recognition | null = null;
+/** 지금 듣고 있는 listenOnce 를 취소로 끝낸다 */
+let cancelCurrent: (() => void) | null = null;
 
 export interface ListenOptions {
   /** 말이 멈춘 뒤 이만큼 조용하면 끝 (ms). 크롬 기본은 너무 짧아 "휘발유… 오만원"이 잘린다 */
@@ -63,7 +73,7 @@ export function listenOnce(opts: ListenOptions = {}): Promise<string> {
   const Ctor = getCtor();
   if (!Ctor) return Promise.reject(new Error('이 브라우저는 음성 인식을 지원하지 않습니다. 크롬을 사용해주세요.'));
 
-  current?.abort();
+  stopListening(); // 앞의 듣기는 취소로 끝낸다
   const recognition = new Ctor();
   current = recognition;
   recognition.lang = 'ko-KR';
@@ -84,7 +94,10 @@ export function listenOnce(opts: ListenOptions = {}): Promise<string> {
       settled = true;
       clearTimeout(timer);
       clearTimeout(maxTimer);
-      if (current === recognition) current = null;
+      if (current === recognition) {
+        current = null;
+        cancelCurrent = null;
+      }
       recognition.onresult = recognition.onerror = recognition.onend = null;
       try {
         recognition.stop();
@@ -127,13 +140,23 @@ export function listenOnce(opts: ListenOptions = {}): Promise<string> {
       finish();
     };
 
+    cancelCurrent = () => finish(new ListenCanceledError());
     const maxTimer = setTimeout(() => finish(), maxMs);
     waitSilence(startTimeoutMs); // 말을 시작하기 전까지는 8초 기다림
     recognition.start();
   });
 }
 
+/** 듣기 취소: 대기 중인 listenOnce 는 ListenCanceledError 로 끝난다 (들은 글자로 처리하지 않음). */
 export function stopListening(): void {
-  current?.abort();
+  const cancel = cancelCurrent;
+  const rec = current;
+  cancelCurrent = null;
   current = null;
+  cancel?.(); // 먼저 취소로 끝내야 abort()의 'aborted' 오류가 들은 글자로 처리되지 않는다
+  try {
+    rec?.abort();
+  } catch {
+    // 이미 끝남
+  }
 }

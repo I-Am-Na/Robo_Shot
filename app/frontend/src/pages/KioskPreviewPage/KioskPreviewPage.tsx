@@ -13,7 +13,14 @@ import {
   PaymentPanel,
   WaitingPanel,
 } from '@/components/organisms';
+import { FuelPriceBoard } from '@/components/molecules';
 import { KioskLayout } from '@/components/templates';
+import type { FuelPriceResponse } from '@/types/api';
+
+const SAMPLE_PRICES: FuelPriceResponse = {
+  success: true, message: '', gasoline: 1853.48, diesel: 1840.88, source: 'knoc',
+  trade_date: '2026-12-01', fetched_at: '2026-12-01T13:05:00',
+};
 
 /**
  * 개발용: 서버 없이 키오스크 화면을 단계별로 확인한다. /kiosk-preview/order 등
@@ -59,7 +66,15 @@ export function KioskPreviewPage() {
       stageKey={stage}
       danger={emergency}
       header={<KioskHeader lineNum={2} carNum={stage === 'idle' ? null : '12가3456'} stepper={stage === 'idle' ? null : <KioskStepper current={s.step} mode={s.mode} />} />}
-      footer={<KioskFooter voiceReady emergency={emergency} onHelp={noop} onEmergency={noop} />}
+      footer={
+        <KioskFooter
+          voiceReady
+          emergency={emergency}
+          onHelp={noop}
+          onEmergency={noop}
+          board={<FuelPriceBoard prices={SAMPLE_PRICES} fuelType={stage === 'idle' ? null : '휘발유'} />}
+        />
+      }
     >
       {s.body}
     </KioskLayout>

@@ -21,6 +21,7 @@ from src.application.robot_action.use_cases import (
     UpdateRobotActionUseCase,
 )
 from src.application.dev.use_cases import ResetDataUseCase
+from src.application.fuel_price.service import FuelPriceService
 from src.application.voice.order_agent import DialogOrderAgent
 from src.application.voice.ports import VoiceServiceError
 from src.application.voice.use_cases import VoiceOrderService, VoiceSessions
@@ -67,14 +68,29 @@ def get_pay_use_case(session: AsyncSession = Depends(get_session)) -> PayUseCase
     return PayUseCase(SqlAlchemyUnitOfWork(session), clock=now_local, queue_lock=_queue_lock)
 
 
-def get_robot_task_use_case(session: AsyncSession = Depends(get_session)) -> GetRobotTaskUseCase:
-    return GetRobotTaskUseCase(
-        SqlAlchemyUnitOfWork(session),
-        unit_prices={
+def _make_fuel_price_service() -> FuelPriceService:
+    source = None
+    if settings.knoc_api_key:
+        from src.infrastructure.fuel_price.knoc import KnocPriceSource
+
+        source = KnocPriceSource(settings.knoc_api_key, base_url=settings.knoc_base_url)
+    return FuelPriceService(
+        source,
+        defaults={
             FuelType.GASOLINE: settings.mock_unit_price_gasoline,
             FuelType.DIESEL: settings.mock_unit_price_diesel,
         },
+        clock=now_local,
+        refresh_hours=settings.fuel_price_refresh_hours,
     )
+
+
+# 주유 단가 (한국석유공사 전국 평균, 1시간마다 갱신). main.py 가 서버 시작 시 갱신 루프를 돌린다.
+fuel_prices = _make_fuel_price_service()
+
+
+def get_robot_task_use_case(session: AsyncSession = Depends(get_session)) -> GetRobotTaskUseCase:
+    return GetRobotTaskUseCase(SqlAlchemyUnitOfWork(session), unit_prices=fuel_prices.unit_prices())
 
 
 def get_create_robot_action_use_case(session: AsyncSession = Depends(get_session)) -> CreateRobotActionUseCase:
@@ -118,11 +134,8 @@ def _voice_components():
 
 
 def voice_fuel_prices() -> dict[str, int]:
-    """리터로 주문했을 때 금액 환산 단가 = 모의 주유 단가와 같게."""
-    return {
-        FuelType.GASOLINE.value: int(settings.mock_unit_price_gasoline),
-        FuelType.DIESEL.value: int(settings.mock_unit_price_diesel),
-    }
+    """리터로 주문했을 때 금액 환산 단가 = 모의 주유 단가(전국 평균)와 같게."""
+    return {fuel.value: round(price) for fuel, price in fuel_prices.unit_prices().items()}
 
 
 def voice_unavailable_reason() -> str | None:

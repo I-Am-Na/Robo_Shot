@@ -18,6 +18,8 @@ export interface FuelingPanelProps {
   /** 로봇이 보고한 주유 금액·주유량 (6단계에서 올라감). 보고가 없으면 null */
   dispensed?: number | null;
   liters?: number | null;
+  /** 리터 계산에 쓴 단가 안내 */
+  priceNote?: string | null;
 }
 
 const COPY: Record<FuelingStage, { title: string; lead: string; next: string }> = {
@@ -45,7 +47,7 @@ function sceneTitle(robotStep: number | null): string {
 }
 
 /** 3 주유구 연결 · 4 주유 중 · 5 연결 해제. 그림과 문구는 로봇 보고로만 바뀐다. */
-export function FuelingPanel({ stage, robotStep, robotStepCount, amount, fuelType, dispensed = null, liters = null }: FuelingPanelProps) {
+export function FuelingPanel({ stage, robotStep, robotStepCount, amount, fuelType, dispensed = null, liters = null, priceNote = null }: FuelingPanelProps) {
   const title = sceneTitle(robotStep);
   const copy = COPY[stage];
   return (
@@ -71,7 +73,7 @@ export function FuelingPanel({ stage, robotStep, robotStepCount, amount, fuelTyp
         <p className={styles.lead}>{copy.lead}</p>
 
         <div className={styles.grow} />
-        <Figures fuelType={fuelType} paid={amount} dispensed={dispensed} liters={liters} mock showProgress live={robotStep === DISPENSE_STEP} />
+        <Figures fuelType={fuelType} paid={amount} dispensed={dispensed} liters={liters} mock priceNote={priceNote} showProgress live={robotStep === DISPENSE_STEP} />
         <div className={styles.grow} />
 
         <p className={styles.note} style={{ paddingTop: 28, borderTop: '1px solid var(--k-rule)' }}>{copy.next}</p>

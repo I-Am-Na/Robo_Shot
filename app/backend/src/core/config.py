@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]  # app/backend
@@ -22,9 +23,14 @@ class Settings(BaseSettings):
     # 개발용 API(POST /dev/reset: 테스트 데이터 초기화·삭제). 실제 운영에서는 .env에 ENABLE_DEV_TOOLS=false
     enable_dev_tools: bool = True
 
-    # 모의 주유 단가(원/L). 리터 = 결제 금액 / 단가 로 화면에 보여줄 '모의' 값이며 실제 가격이 아니다.
+    # 모의 주유 단가(원/L). 리터 = 결제 금액 / 단가. 한국석유공사 전국 평균 판매가를 fuel_price_refresh_hours 마다 받아 쓰고,
+    # 키가 없거나 한 번도 받지 못했을 때만 아래 기본 단가를 쓴다.
     mock_unit_price_gasoline: float = 1700.0
     mock_unit_price_diesel: float = 1600.0
+    # 한국석유공사 전국 주유소 평균가격 API 인증키. .env: OIL_INFO_API_KEY=... (팀 공용 이름) 또는 KNOC_API_KEY=...
+    knoc_api_key: str | None = Field(default=None, validation_alias=AliasChoices("OIL_INFO_API_KEY", "KNOC_API_KEY"))
+    knoc_base_url: str = "https://www.opinet.co.kr/api"
+    fuel_price_refresh_hours: float = 1.0  # 실시간 유가: 1시간마다 갱신
 
     # AI 음성 주문 (OpenAI STT·TTS + 주문 대화 에이전트 domain/voice). 키가 없으면 키오스크는 브라우저 음성을 쓴다.
     openai_api_key: str | None = None  # app/backend/.env: OPENAI_API_KEY=...

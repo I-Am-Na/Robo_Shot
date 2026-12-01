@@ -14,8 +14,10 @@ import {
   WaitingPanel,
   type StepperMode,
 } from '@/components/organisms';
+import { FuelPriceBoard } from '@/components/molecules';
 import { KioskLayout } from '@/components/templates';
 import { usePolling } from '@/hooks/usePolling';
+import { getFuelPrices, unitPriceNote } from '@/services/fuelPriceService';
 import { getLatestRobotAction } from '@/services/robotService';
 import {
   DONE_MESSAGE,
@@ -32,12 +34,14 @@ import {
 import { isRecognitionSupported } from '@/services/speechRecognition';
 import { useCarStore } from '@/stores/useCarStore';
 import { REASK_DELAY_MS, useOrderStore, wait } from '@/stores/useOrderStore';
-import type { LineNum, RobotAction } from '@/types/api';
+import type { FuelPriceResponse, LineNum, RobotAction } from '@/types/api';
 import { computeStage, queuePosition, type KioskStage } from '@/utils/kioskStage';
 
 const POLL_MS = 1500;
 /** 로봇 실행 기록 조회 간격. 주유 금액이 자주 갱신되도록 차량 목록보다 짧게 */
-const ACTION_POLL_MS = 1000;
+const ACTION_POLL_MS = 500;
+/** 단가 확인 간격. 서버가 1시간마다 갱신하므로, 바뀐 값이 1분 안에 화면에 보이게 */
+const PRICE_POLL_MS = 60 * 1000;
 const AUTO_RETRY = 2;
 const DEV = import.meta.env.DEV;
 
@@ -114,6 +118,15 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
       .catch(() => undefined);
   }, [actionCar]);
   usePolling(pollAction, ACTION_POLL_MS);
+
+  // 실시간 유가 (서버가 1시간마다 한국석유공사 전국 평균으로 갱신) → 하단 가격판 · 주유량 아래 안내 문구
+  const [prices, setPrices] = useState<FuelPriceResponse | null>(null);
+  const pollPrices = useCallback(() => {
+    getFuelPrices()
+      .then(setPrices)
+      .catch(() => undefined);
+  }, []);
+  usePolling(pollPrices, PRICE_POLL_MS);
   useEffect(() => {
     if (!actionCar) setAction(null);
   }, [actionCar]);
@@ -179,6 +192,7 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
   // 로봇이 보고한 모의 주유 금액·리터 (6단계에서 올라감)
   const dispensed = action?.dispensed_amount ?? null;
   const liters = action?.dispensed_liters ?? null;
+  const priceNote = unitPriceNote(prices, fuelType);
 
   const stepper = (() => {
     let mode: StepperMode = 'normal';
@@ -235,12 +249,20 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
           fuelType={fuelType}
           dispensed={dispensed}
           liters={liters}
+          priceNote={priceNote}
         />
       );
       break;
     case 'done':
       body = (
-        <DonePanel amount={amount} fuelType={fuelType} robotConfirmed={result.robotConfirmed} dispensed={dispensed} liters={liters} />
+        <DonePanel
+          amount={amount}
+          fuelType={fuelType}
+          robotConfirmed={result.robotConfirmed}
+          dispensed={dispensed}
+          liters={liters}
+          priceNote={priceNote}
+        />
       );
       break;
     case 'waiting':
@@ -275,6 +297,7 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
           emergency={stage === 'emergency'}
           onHelp={() => showToast('도움 요청 기능은 아직 연결되지 않았습니다.')}
           onEmergency={() => setEmergency(true)}
+          board={<FuelPriceBoard prices={prices} fuelType={fuelType} />}
         />
       }
     >

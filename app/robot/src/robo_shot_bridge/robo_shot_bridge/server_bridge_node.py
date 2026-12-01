@@ -26,7 +26,7 @@ from robo_shot_bridge.dispatcher import Dispatcher, result_amounts
 from robo_shot_bridge.server_client import RobotTask, ServerClient, ServerError
 from robo_shot_interfaces.action import Fueling
 
-FEEDBACK_MIN_INTERVAL = 0.5
+FEEDBACK_MIN_INTERVAL = 0.3
 STEP_COUNT_DONE = Fueling.Goal.STEP_COUNT if hasattr(Fueling.Goal, "STEP_COUNT") else 11
 
 
@@ -112,7 +112,7 @@ class ServerBridgeNode(Node):
         last_index, last_at = self._last_fb
         now = time.monotonic()
         if step_index == last_index and now - last_at < FEEDBACK_MIN_INTERVAL:
-            return  # 모의 주유 중 금액 갱신은 0.5초에 한 번만 (화면은 그 사이를 속도 추정으로 채운다)
+            return  # 모의 주유 중 금액 갱신은 0.3초에 한 번만 (화면은 그 사이를 속도 추정으로 채운다)
         self._last_fb = (step_index, now)
         if step_index != last_index:
             self.get_logger().info(f"  [{step_index}/{fb.step_count}] {fb.step}")

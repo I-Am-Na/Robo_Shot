@@ -4,6 +4,7 @@ vi.mock('@/services/carService', () => ({ orderFuelType: vi.fn().mockResolvedVal
 vi.mock('@/services/speechRecognition', () => ({
   listenOnce: vi.fn(),
   stopListening: vi.fn(),
+  ListenCanceledError: class extends Error {},
 }));
 
 import { orderFuelType } from '@/services/carService';

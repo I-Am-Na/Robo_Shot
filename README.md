@@ -188,6 +188,9 @@ API 문서: 서버 실행 후 `http://<서버>:8000/docs`
 | `VOICE_STT_PROVIDER` | `browser` | 듣기: `browser`(크롬 음성 인식) \| `openai`(녹음 → OpenAI STT) |
 | `VOICE_TTS_PROVIDER` | `browser` | 읽기: `browser`(브라우저 음성) \| `openai`(OpenAI TTS) |
 | `AGENT_MODEL` | `gpt-4o` | 에이전트 모델 |
+| `KNOC_API_KEY` | — | [공공데이터포털 한국석유공사_전국 주유소 평균가격 오픈 API](https://www.data.go.kr/data/15150932/openapi.do) 활용신청으로 받은 인증키 (실제 호출은 한국석유공사 서버). 있으면 모의 주유 단가를 전국 평균 판매가(휘발유 B027, 경유 D047)로 `FUEL_PRICE_REFRESH_HOURS`(기본 1)시간마다 갱신. 없거나 실패하면 마지막 값, 처음이면 기본 단가(1700/1600) |
+
+모의 주유 단가는 로봇(`GET /robot/task`의 `unit_price`), 음성 주문의 리터 → 금액 환산, 키오스크 하단 '실시간 유가' 가격판과 주유량 안내에 같이 쓰입니다. 지금 값은 `GET /fuel-prices`로 확인합니다.
 
 - 듣기: 말이 멈춘 뒤 **3초** 조용하면 끝, 처음 말을 시작하기까지 **8초** 기다림. 대답이 없으면 **3초 쉬고** 에이전트가 다시 묻습니다 (최대 2번).
 - 대화 상태는 서버 메모리에 차량별로 둡니다 (서버 재시작 시 처음부터).
