@@ -22,6 +22,8 @@ class Step:
     holding_after: int  # 끝난 뒤 그리퍼 상태
     uses_line: bool = False
     uses_fuel: bool = False
+    # 이 단계가 끝나면 더 이상 사실이 아닌 앞 단계 (역동작: 캡 닫기 → '캡 열림'은 지금 상태가 아님)
+    clears: tuple[str, ...] = ()
 
     @property
     def ros_name(self) -> str:
@@ -35,10 +37,13 @@ STEPS: tuple[Step, ...] = (
     Step(4, "pump_pick", "노즐 집기", "PumpPick", ("cap_store",), EMPTY, NOZZLE, uses_fuel=True),
     Step(5, "pump_fuel", "노즐 넣기", "PumpFuel", ("pump_pick",), NOZZLE, NOZZLE, uses_line=True),
     Step(6, "dispense", "주유", "Dispense", ("pump_fuel",), NOZZLE, NOZZLE, uses_fuel=True),
-    Step(7, "pump_place", "노즐 반납", "PumpPlace", ("pump_fuel",), NOZZLE, EMPTY, uses_line=True, uses_fuel=True),
-    Step(8, "cap_pick", "캡 집기", "CapPick", ("pump_place",), EMPTY, CAP),
-    Step(9, "cap_close", "캡 닫기", "CapClose", ("cap_pick",), CAP, EMPTY, uses_line=True),
-    Step(10, "cover_close", "커버 닫기", "CoverClose", ("cap_close",), EMPTY, EMPTY, uses_line=True),
+    Step(7, "pump_place", "노즐 반납", "PumpPlace", ("pump_fuel",), NOZZLE, EMPTY, uses_line=True, uses_fuel=True,
+         clears=("pump_pick", "pump_fuel", "dispense")),
+    Step(8, "cap_pick", "캡 집기", "CapPick", ("pump_place",), EMPTY, CAP, clears=("cap_store",)),
+    Step(9, "cap_close", "캡 닫기", "CapClose", ("cap_pick",), CAP, EMPTY, uses_line=True,
+         clears=("cap_open", "cap_pick")),
+    Step(10, "cover_close", "커버 닫기", "CoverClose", ("cap_close",), EMPTY, EMPTY, uses_line=True,
+         clears=("cover_open", "cap_open", "cap_store", "pump_pick", "pump_fuel", "dispense", "cap_pick")),
     Step(11, "go_home", "대기 자세", "GoHome", (), EMPTY, EMPTY),
 )
 STEP_BY_KEY = {s.key: s for s in STEPS}
@@ -50,7 +55,12 @@ class OrderError(Exception):
 
 
 class MotionState:
-    """로봇이 지금 무엇을 들고 있고 어떤 단계까지 끝냈는지 (명령 기준)."""
+    """로봇이 지금 무엇을 들고 있고, 앞 단계 중 무엇이 '지금도' 유효한지 (명령 기준).
+
+    done 은 완료 이력이 아니라 현재 상태다: 역동작(노즐 반납·캡 닫기·커버 닫기)이 끝나면
+    그 동작이 되돌린 앞 단계를 지운다 (Step.clears). 그래서 11단계를 끝낸 뒤 커버가 닫힌 상태에서
+    캡 열기를 바로 요청하면 '커버 열기'가 먼저 필요하다고 거절된다.
+    """
 
     def __init__(self) -> None:
         self.holding = EMPTY
@@ -71,6 +81,7 @@ class MotionState:
     def finish(self, step: Step) -> None:
         if step.key == "cover_open":  # 새 주유 시작
             self.done.clear()
+        self.done -= set(step.clears)
         self.done.add(step.key)
         self.holding = step.holding_after
 

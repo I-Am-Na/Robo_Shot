@@ -66,3 +66,33 @@ def test_dispense_rises_and_stops_exactly_at_amount():
 def test_dispense_rejects_bad_values():
     with pytest.raises(ValueError):
         dispense_at(1, 2.0, 50000, 0)
+
+
+def test_after_full_cycle_closed_cover_blocks_cap_open():
+    """11단계를 끝내면 커버가 닫혔으므로 캡 열기를 바로 하면 안 된다 (CodeRabbit 리뷰)."""
+    st = MotionState()
+    for step in STEPS:
+        st.check(step)
+        st.finish(step)
+    with pytest.raises(OrderError, match="커버 열기"):
+        st.check(STEP_BY_KEY["cap_open"])
+    with pytest.raises(OrderError):
+        st.check(STEP_BY_KEY["pump_fuel"])
+    # 다음 주유는 커버 열기부터 정상 진행
+    for step in STEPS:
+        st.check(step)
+        st.finish(step)
+
+
+def test_reverse_motions_clear_what_they_undo():
+    st = MotionState()
+    for key in ("cover_open", "cap_open", "cap_store", "pump_pick", "pump_fuel", "dispense", "pump_place"):
+        st.finish(STEP_BY_KEY[key])
+    with pytest.raises(OrderError):  # 노즐을 반납했으니 다시 주유(dispense)할 수 없음
+        st.check(STEP_BY_KEY["dispense"])
+    for key in ("cap_pick", "cap_close"):
+        st.finish(STEP_BY_KEY[key])
+    assert "cap_open" not in st.done and "cap_store" not in st.done
+    assert st.nozzle_returned
+    st.finish(STEP_BY_KEY["cover_close"])
+    assert st.port_closed and st.nozzle_returned

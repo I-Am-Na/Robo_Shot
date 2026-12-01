@@ -52,3 +52,20 @@ class Dispatcher:
 
     def clear_failed(self, car_num: str) -> None:
         self.failed_cars.discard(car_num)
+
+
+def result_amounts(success: bool, dispensed_amount: float, dispensed_liters: float) -> dict:
+    """주유 결과를 서버 기록(robot_action)에 보낼 값.
+
+    실패·취소일 때 0은 보내지 않는다: 누적 주유량은 줄지 않으므로, 결과가 비어 있으면(예: 로봇이 빈
+    결과로 abort) 서버에 남은 마지막 진행값을 그대로 둔다.
+    """
+    amount, liters = int(dispensed_amount), round(float(dispensed_liters), 2)
+    if success:
+        return {"dispensed_amount": amount, "dispensed_liters": liters}
+    out = {}
+    if amount > 0:
+        out["dispensed_amount"] = amount
+    if liters > 0:
+        out["dispensed_liters"] = liters
+    return out

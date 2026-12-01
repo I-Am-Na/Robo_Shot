@@ -2,7 +2,7 @@
 
 - SpeechToText : 음성 → 글자 (OpenAI STT)
 - TextToSpeech : 글자 → 음성 (OpenAI TTS)
-- ConversationAgent : 주문 이해·복창·네/아니오 확인 (팀 AI 에이전트 app/agent)
+- ConversationAgent : 주문 이해·복창·네/아니오 확인 (application/voice/order_agent.DialogOrderAgent)
 
 테스트에서는 가짜 구현을 넣어 API 키·네트워크 없이 흐름을 검증한다.
 """

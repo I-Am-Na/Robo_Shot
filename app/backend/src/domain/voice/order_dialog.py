@@ -1,6 +1,7 @@
-"""Robo-Shot 주유 주문·복창 확인 AI Agent 핵심 엔진.
+"""주유 주문·복창 확인 대화 (도메인 서비스). 예전 app/agent 의 FuelingOrderAgent.
 
-PRD v1.3 요구사항을 코드 레벨에서 강제한다:
+발화 분석(LLM)은 주입받은 OrderExtractor 가 하고, 상태 전이와 안전 규칙은 이 클래스가 강제한다.
+PRD v1.3 요구사항:
 1. 신규 방문: 유종 + 금액(또는 용량) 수집 → 복창 → '네/아니오' 확인
 2. 재방문: DB 저장 유종으로 유종 질문 생략, 금액(또는 용량)만 발화 → 반드시 유종 포함 복창 → '네/아니오' 확인
 3. 안전 규칙: 고객이 '네'로 승인한 시점에만 should_save_fuel_type=True, should_show_qr=True 반환
@@ -11,16 +12,16 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from robo_shot_agent.llm import LLMExtractor
-from robo_shot_agent.schemas import (
+from src.domain.voice.extractor import OrderExtractor
+from src.domain.voice.value_objects import (
     DEFAULT_FUEL_PRICES,
     MAX_ORDER_AMOUNT,
     MIN_ORDER_AMOUNT,
-    AgentTurnResult,
+    OrderTurnResult,
     ConfirmedOrder,
     DialogTurn,
-    FuelType,
-    LLMExtraction,
+    FuelName,
+    OrderExtraction,
     OrderDraft,
     SessionState,
 )
@@ -34,18 +35,18 @@ def format_liters(liters: float) -> str:
     return f"{int(liters)}리터" if liters.is_integer() else f"{liters:g}리터"
 
 
-class FuelingOrderAgent:
-    """상태 기반 멀티턴 음성 주문 AI Agent."""
+class OrderDialog:
+    """상태 기반 멀티턴 음성 주문 대화."""
 
     def __init__(
         self,
-        extractor: LLMExtractor,
-        default_fuel_prices: Mapping[FuelType, int] | None = None,
+        extractor: OrderExtractor,
+        default_fuel_prices: Mapping[FuelName, int] | None = None,
         max_retries: int = 3,
         max_history_turns: int = 8,
     ) -> None:
         self._extractor = extractor
-        self._default_prices: dict[FuelType, int] = dict(default_fuel_prices or DEFAULT_FUEL_PRICES)
+        self._default_prices: dict[FuelName, int] = dict(default_fuel_prices or DEFAULT_FUEL_PRICES)
         self._max_retries = max_retries
         self._max_history_turns = max_history_turns
 
@@ -59,8 +60,8 @@ class FuelingOrderAgent:
         self,
         state: SessionState,
         user_text: str,
-        fuel_prices: Mapping[FuelType, int] | None = None,
-    ) -> AgentTurnResult:
+        fuel_prices: Mapping[FuelName, int] | None = None,
+    ) -> OrderTurnResult:
         """운전자 STT 발화 1턴을 처리하고 다음 TTS 문구·상태·액션 플래그를 반환한다."""
         next_state = state.model_copy(deep=True)
         prices = dict(fuel_prices) if fuel_prices is not None else self._default_prices
@@ -72,7 +73,7 @@ class FuelingOrderAgent:
                 if next_state.phase == "confirmed"
                 else "이미 취소된 주문입니다."
             )
-            return AgentTurnResult(
+            return OrderTurnResult(
                 reply_text=reply,
                 intent="unclear",
                 phase=next_state.phase,
@@ -97,14 +98,14 @@ class FuelingOrderAgent:
     def _apply_transition(
         self,
         state: SessionState,
-        ext: LLMExtraction,
-        prices: Mapping[FuelType, int],
-    ) -> AgentTurnResult:
+        ext: OrderExtraction,
+        prices: Mapping[FuelName, int],
+    ) -> OrderTurnResult:
         # 1) 어느 단계에서든 취소 요청 우선 처리
         if ext.intent == "cancel":
             state.phase = "canceled"
             state.retry_count = 0
-            return AgentTurnResult(
+            return OrderTurnResult(
                 reply_text="주문을 취소했습니다. 이용해주셔서 감사합니다.",
                 intent="cancel",
                 phase="canceled",
@@ -116,7 +117,7 @@ class FuelingOrderAgent:
         if ext.intent == "unsupported":
             fuel_label = ext.unsupported_fuel or "말씀하신 유종"
             reply = f"{fuel_label}는 지원하지 않습니다. 휘발유 또는 경유로 말씀해주세요."
-            return AgentTurnResult(
+            return OrderTurnResult(
                 reply_text=reply,
                 intent="unsupported",
                 phase=state.phase,
@@ -133,7 +134,7 @@ class FuelingOrderAgent:
                 state.phase = "collecting"
                 state.draft = OrderDraft()
                 state.retry_count = 0
-                return AgentTurnResult(
+                return OrderTurnResult(
                     reply_text="알겠습니다. 유종과 금액 또는 용량을 다시 말씀해주세요.",
                     intent="deny",
                     phase="collecting",
@@ -157,9 +158,9 @@ class FuelingOrderAgent:
     def _update_draft_and_respond(
         self,
         state: SessionState,
-        ext: LLMExtraction,
-        prices: Mapping[FuelType, int],
-    ) -> AgentTurnResult:
+        ext: OrderExtraction,
+        prices: Mapping[FuelName, int],
+    ) -> OrderTurnResult:
         # 슬롯 병합: 새로 언급된 값만 덮어쓰고, 금액↔리터 상호 교체 시 이전 단위는 초기화
         if ext.fuel_type is not None:
             state.draft.fuel_type = ext.fuel_type
@@ -169,7 +170,7 @@ class FuelingOrderAgent:
         if ext.amount is not None:
             if not (MIN_ORDER_AMOUNT <= ext.amount <= MAX_ORDER_AMOUNT):
                 state.phase = "collecting"
-                return AgentTurnResult(
+                return OrderTurnResult(
                     reply_text="주문 가능한 금액 범위를 벗어났습니다. 금액을 다시 말씀해주세요.",
                     intent=ext.intent,
                     phase="collecting",
@@ -181,7 +182,7 @@ class FuelingOrderAgent:
         elif ext.liters is not None:
             if ext.liters <= 0:
                 state.phase = "collecting"
-                return AgentTurnResult(
+                return OrderTurnResult(
                     reply_text="올바른 용량을 다시 말씀해주세요.",
                     intent=ext.intent,
                     phase="collecting",
@@ -198,7 +199,7 @@ class FuelingOrderAgent:
             if not (MIN_ORDER_AMOUNT <= computed <= MAX_ORDER_AMOUNT):
                 state.phase = "collecting"
                 state.draft.liters = None
-                return AgentTurnResult(
+                return OrderTurnResult(
                     reply_text="계산된 금액이 주문 가능 범위를 벗어났습니다. 용량을 다시 말씀해주세요.",
                     intent=ext.intent,
                     phase="collecting",
@@ -211,7 +212,7 @@ class FuelingOrderAgent:
         if state.draft.fuel_type is None or (state.draft.amount is None and state.draft.liters is None):
             state.phase = "collecting"
             state.retry_count = 0
-            return AgentTurnResult(
+            return OrderTurnResult(
                 reply_text=self._ask_missing_prompt(state),
                 intent=ext.intent,
                 phase="collecting",
@@ -222,7 +223,7 @@ class FuelingOrderAgent:
         # 유종 + 금액(또는 용량 환산 금액) 모두 준비됨 → 복창 확인(confirming) 단계로 전이
         state.phase = "confirming"
         state.retry_count = 0
-        return AgentTurnResult(
+        return OrderTurnResult(
             reply_text=self._build_confirmation_message(state.draft),
             intent=ext.intent,
             phase="confirming",
@@ -233,8 +234,8 @@ class FuelingOrderAgent:
     def _finalize_confirmed(
         self,
         state: SessionState,
-        prices: Mapping[FuelType, int],
-    ) -> AgentTurnResult:
+        prices: Mapping[FuelName, int],
+    ) -> OrderTurnResult:
         fuel = state.draft.fuel_type
         amount = state.draft.amount
         if fuel is not None and amount is None and state.draft.liters is not None:
@@ -244,7 +245,7 @@ class FuelingOrderAgent:
 
         if fuel is None or amount is None or not (MIN_ORDER_AMOUNT <= amount <= MAX_ORDER_AMOUNT):
             state.phase = "collecting"
-            return AgentTurnResult(
+            return OrderTurnResult(
                 reply_text=self._ask_missing_prompt(state),
                 intent="unclear",
                 phase="collecting",
@@ -255,7 +256,7 @@ class FuelingOrderAgent:
         state.phase = "confirmed"
         state.retry_count = 0
         confirmed = ConfirmedOrder(fuel_type=fuel, amount=amount, liters=state.draft.liters)
-        return AgentTurnResult(
+        return OrderTurnResult(
             reply_text="주문이 확인되었습니다. 화면의 QR 코드로 결제해주세요.",
             intent="confirm",
             phase="confirmed",
@@ -266,13 +267,13 @@ class FuelingOrderAgent:
             state=state,
         )
 
-    def _handle_unclear(self, state: SessionState, fallback_reply: str) -> AgentTurnResult:
+    def _handle_unclear(self, state: SessionState, fallback_reply: str) -> OrderTurnResult:
         state.retry_count += 1
         if state.retry_count >= self._max_retries:
             reply = "음성 인식이 여러 번 실패했습니다. 잠시 후 다시 말씀해주시거나 화면에서 입력해주세요."
         else:
             reply = fallback_reply
-        return AgentTurnResult(
+        return OrderTurnResult(
             reply_text=reply,
             intent="unclear",
             phase=state.phase,

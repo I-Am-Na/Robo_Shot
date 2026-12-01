@@ -22,7 +22,7 @@ from rclpy.node import Node
 
 import time
 
-from robo_shot_bridge.dispatcher import Dispatcher
+from robo_shot_bridge.dispatcher import Dispatcher, result_amounts
 from robo_shot_bridge.server_client import RobotTask, ServerClient, ServerError
 from robo_shot_interfaces.action import Fueling
 
@@ -128,7 +128,7 @@ class ServerBridgeNode(Node):
         self._last_fb = (0, 0.0)
         success = wrapped.status == GoalStatus.STATUS_SUCCEEDED and res.success
         self._dispatcher.on_fueling_finished(car_num, success)
-        amounts = {"dispensed_amount": int(res.dispensed_amount), "dispensed_liters": round(float(res.dispensed_liters), 2)}
+        amounts = result_amounts(success, res.dispensed_amount, res.dispensed_liters)
         if success:
             self._record(car_num, "succeeded", finished=True, message=res.message or None,
                          step_index=STEP_COUNT_DONE, step_count=STEP_COUNT_DONE, **amounts)

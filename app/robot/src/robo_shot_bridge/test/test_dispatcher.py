@@ -49,3 +49,11 @@ def test_invalid_task_is_ignored():
     d = Dispatcher()
     assert d.next_goal(RobotTask(start=True, car_num="11가1111", line_num=3, fuel_type="휘발유", amount=1)) is None
     assert d.next_goal(RobotTask(start=True, car_num="11가1111", line_num=1, fuel_type="휘발유", amount=0)) is None
+
+
+def test_failed_result_does_not_overwrite_progress_with_zero():
+    from robo_shot_bridge.dispatcher import result_amounts
+
+    assert result_amounts(False, 0, 0.0) == {}  # 빈 결과: 서버의 마지막 진행값 유지
+    assert result_amounts(False, 23877, 14.05) == {"dispensed_amount": 23877, "dispensed_liters": 14.05}
+    assert result_amounts(True, 50000, 29.41) == {"dispensed_amount": 50000, "dispensed_liters": 29.41}
