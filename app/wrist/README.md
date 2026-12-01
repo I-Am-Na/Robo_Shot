@@ -7,7 +7,10 @@ Depth 는 학습에 쓰지 않고, 검출 뒤 **박스 위치를 카메라 기�
 
 | 파일 | 내용 |
 |---|---|
-| `models/wrist_yolo11s_v4.pt` | 최종 모델 (YOLO11s, 13개 클래스, 입력 960px, 19MB) |
+| `models/wrist_yolo11s_v5.pt` | 주유 부품 검출 (YOLO11s detect, 13개 클래스, 입력 960px, 19MB) |
+| `models/cap_handle_obb_v1.pt` | 캡 손잡이 바 회전 박스 (YOLO11s-obb, 1개 클래스 `cap_handle`, 입력 960px, 20MB) — 위치·각도·폭 |
+
+두 모델은 **따로** 씁니다 (합친 모델 아님). 캡 손잡이 모델은 캡을 잡는 단계에서만 돌리면 됩니다.
 
 필요 라이브러리: `ultralytics`, `pyrealsense2`, `numpy`
 
@@ -34,7 +37,7 @@ Depth 는 학습에 쓰지 않고, 검출 뒤 **박스 위치를 카메라 기�
 ## 사용 방법
 
 1. **D435i 설정**: 컬러·Depth 모두 1280×720, 30fps. Depth 를 컬러에 정렬(`rs.align(rs.stream.color)`).
-2. **검출**: `YOLO("models/wrist_yolo11s_v4.pt").predict(color, imgsz=960, conf=0.4)`
+2. **검출**: `YOLO("models/wrist_yolo11s_v5.pt").predict(color, imgsz=960, conf=0.4)`
 3. **박스 중심** `(u, v) = ((x1+x2)/2, (y1+y2)/2)` (px)
 4. **거리 z(mm)**: 박스 **가운데 30% 영역**의 Depth 중앙값. 한 점만 쓰면 금속 반사로 생긴 구멍(0)·튀는 값에 걸립니다.
    50mm 미만·3000mm 초과 값은 버리고, 남은 값이 5개 미만이면 "깊이 없음" → 다시 측정.
@@ -44,7 +47,7 @@ Depth 는 학습에 쓰지 않고, 검출 뒤 **박스 위치를 카메라 기�
 import numpy as np, pyrealsense2 as rs
 from ultralytics import YOLO
 
-model = YOLO("models/wrist_yolo11s_v4.pt")
+model = YOLO("models/wrist_yolo11s_v5.pt")
 pipe, cfg = rs.pipeline(), rs.config()
 cfg.enable_stream(rs.stream.color, 1280, 720, rs.format.bgr8, 30)
 cfg.enable_stream(rs.stream.depth, 1280, 720, rs.format.z16, 30)
@@ -69,6 +72,37 @@ for (x1, y1, x2, y2), c in zip(r.boxes.xyxy.tolist(), r.boxes.cls.int().tolist()
     print(model.names[c], X, Y, Z)
 ```
 
+## 캡 손잡이 각도 (두 손가락 그리퍼)
+
+캡 가운데를 가로지르는 손잡이 바를 회전 박스(OBB)로 찾습니다.
+
+1. `wrist_yolo11s_v5.pt` 로 캡 박스(fuel_cap_attached / detached / on_holder)를 찾습니다.
+2. `cap_handle_obb_v1.pt` 로 바를 찾고, **중심이 캡 박스 안에 있는 바만** 씁니다 (다른 곳 오탐 제거).
+3. 회전 박스에서: **중심 = 잡는 위치**, **긴 변 방향 = 바 방향**, **짧은 변 = 바 폭(그리퍼 벌림 기준)**.
+   그리퍼 손가락은 바에 **수직**으로 닫히면 됩니다 (회전각 = 바 방향 + 90°, 영상 기준 → 로봇 기준 변환은 Hand-Eye 필요).
+4. 멈춘 뒤 5프레임 중앙값 사용 권장 (아래 "여러 프레임").
+
+```python
+import cv2, numpy as np
+from ultralytics import YOLO
+obb = YOLO("models/cap_handle_obb_v1.pt")
+r = obb.predict(color, imgsz=960, conf=0.25, verbose=False)[0]
+for q in r.obb.xyxyxyxy.cpu().numpy():              # 네 꼭짓점 (px)
+    (cx, cy), (w, h), a = cv2.minAreaRect(q.astype(np.float32))
+    if w < h: w, h, a = h, w, a + 90
+    bar_deg, bar_width_px = a % 180, h                 # 바 방향(영상 기준, 0~180°), 바 폭
+    # (cx, cy) 가 캡 박스 안일 때만 사용 → Depth 로 3D 변환은 위 "사용 방법" 4~5 와 같음
+```
+
+성능 (캡 사진 300장 = 학습 221 / 검증 46 / 테스트 33, 영상 시간 구간 분리, 테스트 1회 평가):
+
+| 각도 오차 평균 / 중앙값 / 95% | 5° 이내 | 중심 오차 | 바 폭 오차 | 놓침 / 오탐 |
+|---|---|---|---|---|
+| 1.6° / 1.5° / 3.8° | 100% (29개) | 2.0 px | 1.3 px | 0 / 2 |
+
+라벨 기준: 바 윗면 네 모서리, 원근으로 사다리꼴이면 가장 가까운 직사각형. 바가 절반 미만만 보이면 라벨 없음.
+참고로 영상 처리 규칙(마스크 안 경계 방향)으로는 비스듬한 캡에서 각도가 틀려 학습 방식으로 바꿨습니다.
+
 ## 좌표계
 
 RealSense 컬러 카메라 광학 좌표계: **X 오른쪽+, Y 아래+, Z 앞+**, 단위 mm.
@@ -82,19 +116,26 @@ RealSense 컬러 카메라 광학 좌표계: **X 오른쪽+, Y 아래+, Z 앞+**
   (door_push_point 0.42 → 0.28px, nozzle_grip 1.08 → 0.85px). 주된 효과는 가끔 놓치거나 잘못 잡는 프레임을 거르는 것과,
   금속 반사로 잘 튀는 Depth(z) 안정입니다.
 
-## 성능 (테스트 432장, 학습·선정에 쓰지 않은 사진으로 1회 평가)
+## 성능 — 주유 부품 검출 (v5, 테스트 432장, 학습·선정에 쓰지 않은 사진으로 1회 평가)
 
-| mAP50 | mAP50-95 | F1 | 놓침 / 오탐 | 중심 오차 평균 |
-|---|---|---|---|---|
-| 0.992 | 0.877 | 0.991 | 12 / 18 (전체 1,447개 중) | 2.39 px (30cm 거리에서 약 0.8mm) |
+평가 기준은 **로봇 조작에 쓰는 12개 클래스**입니다. 주유기 전체 몸통(fuel_nozzle) 박스는 로봇이 쓰지 않고
+(잡기 = nozzle_grip, 꽂기 = nozzle_spout) 경계가 모호해 평가에서 뺐습니다 (모델은 13개 그대로 검출).
 
-클래스별 mAP50-95: 커버·캡·주유구 0.90~0.96, nozzle_holder 0.92, door_push_point 0.84, nozzle_grip 0.81, nozzle_spout 0.79, holder_slot 0.77, fuel_nozzle 0.75.
+| 기준 | mAP50-95 검증 / 테스트 | mAP50 (테스트) |
+|---|---|---|
+| **조작점 12개 클래스** | **0.908 / 0.902** | — |
+| 13개 전체 | 0.902 / 0.892 | 0.994 |
+
+| F1 | 놓침 / 오탐 | 중심 오차 평균 |
+|---|---|---|
+| 0.993 | 9 / 17 (전체 1,447개 중) | 2.20 px (30cm 거리에서 약 0.7mm) |
+
+클래스별 mAP50-95 (테스트): 커버·캡·주유구 0.91~0.97, nozzle_holder 0.92, door_push_point 0.88, nozzle_spout 0.84, nozzle_grip 0.82, holder_slot 0.82, (fuel_nozzle 0.77).
 
 학습: COCO 사전학습 YOLO11s → 손목 영상 15개 2,891장 (학습 2,025 / 검증 434 / 테스트 432, 영상 시간 구간 분리),
-AdamW lr0 0.001, 100에폭, 960px, seed 42.
+AdamW lr0 0.001, 100에폭, 960px, seed 42. 경계가 애매한 클래스는 AI 예측과 크게 다른 박스 109장을 사람이 다시 확인해 정교화.
 
 ## 주의
 
 - D435i 는 약 28cm 보다 가까우면 Depth 가 잘 안 나옵니다.
 - 화면상 "꽂힘·거치됨"으로 보여도 실제 체결 성공을 보장하지는 않습니다 (로봇 쪽 확인 필요).
-- 캡 손잡이 각도(두 손가락 그리퍼용)는 모델에 없습니다. 필요하면 캡 박스 안을 OpenCV(직선·모서리 방향)로 계산하는 방법을 권장합니다.
