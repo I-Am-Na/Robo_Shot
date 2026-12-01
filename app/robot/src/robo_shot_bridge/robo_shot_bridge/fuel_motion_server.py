@@ -218,6 +218,7 @@ class FuelMotionServer(Node):
             res.success, res.message = False, "동작이 아직 끝나지 않았습니다."
             return res
         self._stop.clear()
+        self._backend.reset()
         self.state.reset()
         res.success, res.message = True, "정지 해제, 상태 초기화 (빈손)"
         self.get_logger().info(res.message)
