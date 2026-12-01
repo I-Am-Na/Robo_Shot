@@ -103,6 +103,43 @@ for q in r.obb.xyxyxyxy.cpu().numpy():              # 네 꼭짓점 (px)
 라벨 기준: 바 윗면 네 모서리, 원근으로 사다리꼴이면 가장 가까운 직사각형. 바가 절반 미만만 보이면 라벨 없음.
 참고로 영상 처리 규칙(마스크 안 경계 방향)으로는 비스듬한 캡에서 각도가 틀려 학습 방식으로 바꿨습니다.
 
+## 주유구 입구 원 (돌리기·꽂기 정렬)
+
+추가 학습 없이 v5 박스 + SAM 마스크 + 타원 맞춤으로 입구 원을 땁니다. SAM 은 Meta 공개 모델(`sam2.1_t.pt`, 78MB)로,
+`ultralytics` 가 처음 실행할 때 자동으로 내려받습니다 (오프라인 PC 면 파일을 따로 복사).
+
+- **중심** = 돌릴 축 위치 (Depth 로 3D 변환은 "사용 방법" 4~5 와 같음)
+- **긴 반지름** = 실제 원 반지름(px), **짧은/긴 반지름 비** = 정면 정도 (1 = 정면, 작을수록 비스듬)
+- 비가 **0.95 이상**이 될 때까지 TCP 자세를 맞추면 입구를 정면에서 보는 상태 → 이때 다시 재서 사용
+  (비스듬하면 타원 중심이 실제 원 중심과 1~2px 어긋날 수 있음). 기운 방향 = 타원 짧은 축 방향, 앞/뒤는 Depth 로 구분.
+
+```python
+import cv2, numpy as np
+from ultralytics import YOLO, SAM
+det, sam = YOLO("models/wrist_yolo11s_v5.pt"), SAM("sam2.1_t.pt")
+r = det.predict(color, imgsz=960, conf=0.4, verbose=False)[0]
+for b, c in zip(r.boxes.xyxy.tolist(), r.boxes.cls.int().tolist()):
+    if det.names[c] != "fuel_inlet":
+        continue
+    m = sam(color, bboxes=[b], verbose=False)[0].masks.data[0].cpu().numpy().astype(np.uint8)
+    cnt = max(cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea)
+    (cx, cy), (d1, d2), ang = cv2.fitEllipse(cv2.convexHull(cnt))   # 안쪽 반사·그림자로 패인 곳 무시
+    r_long, r_short = max(d1, d2) / 2, min(d1, d2) / 2
+    ratio = r_short / r_long                                            # 0.95 이상이면 정면
+```
+
+테스트 사진 16장: 타원-마스크 겹침 0.92~0.98, 박스 중심과 차이 1~5px, SAM 포함 약 40ms (멈춘 뒤 1회).
+
+## 언제 어떤 모델을 켜나
+
+| 단계 | 켜는 모델 |
+|---|---|
+| 항상 (부품 찾기·위치) | `wrist_yolo11s_v5.pt` |
+| 캡을 잡을 때 | + `cap_handle_obb_v1.pt` (손잡이 바 방향·중심·폭) |
+| 주유구 입구에 맞춰 돌리거나 꽂을 때 | + SAM (`sam2.1_t.pt`, 입구 원) |
+
+세 모델을 한꺼번에 계속 돌릴 필요는 없고, 단계에 맞춰 멈춘 뒤 필요한 것만 추가로 부르면 됩니다.
+
 ## 좌표계
 
 RealSense 컬러 카메라 광학 좌표계: **X 오른쪽+, Y 아래+, Z 앞+**, 단위 mm.
