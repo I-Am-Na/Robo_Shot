@@ -358,18 +358,18 @@ def get_ad_recommendation_service():
 
 
 def get_agent_supervisor():
-    """주문 Subgraph + 광고 추천 Subgraph를 묶은 통합 LangGraph Supervisor를 반환한다."""
+    """주문 에이전트 + 광고 추천 에이전트를 묶은 통합 LangGraph Supervisor를 반환한다."""
     from src.application.agents.supervisor import build_supervisor_graph
 
     ad_service = get_ad_recommendation_service()
-    order_graph = None
+    order_runner = None
     try:
         _, order_agent = _voice_components()
-        order_graph = order_agent.order_graph
-    except Exception:  # noqa: BLE001 - 음성 미설정 시에도 광고 Subgraph만으로 Supervisor 구성 가능
-        order_graph = None
+        order_runner = order_agent.order_agent
+    except Exception:  # noqa: BLE001 - 음성 미설정 시에도 광고 에이전트만으로 Supervisor 구성 가능
+        order_runner = None
 
     return build_supervisor_graph(
-        ad_graph=ad_service.ad_graph,
-        order_graph=order_graph,
+        ad_agent=ad_service.ad_agent,
+        order_agent=order_runner,
     )
