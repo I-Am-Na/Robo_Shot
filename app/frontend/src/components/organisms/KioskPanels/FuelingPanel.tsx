@@ -1,4 +1,6 @@
+import { AdRecommendationCard } from '@/components/molecules';
 import { RobotScene } from '@/components/organisms/RobotScene';
+import type { AdRecommendation } from '@/types/api';
 import { DISPENSE_STEP, doorFor, poseFor, ROBOT_STEP_TEXT } from './robotSteps';
 import styles from './KioskPanels.module.css';
 import { Figures } from './Figures';
@@ -20,6 +22,8 @@ export interface FuelingPanelProps {
   liters?: number | null;
   /** 리터 계산에 쓴 단가 안내 */
   priceNote?: string | null;
+  /** 주유 대기/진행 중 표시할 맞춤 광고 추천 결과 */
+  adRecommendation?: AdRecommendation | null;
 }
 
 const COPY: Record<FuelingStage, { title: string; lead: string; next: string }> = {
@@ -47,7 +51,7 @@ function sceneTitle(robotStep: number | null): string {
 }
 
 /** 3 주유구 연결 · 4 주유 중 · 5 연결 해제. 그림과 문구는 로봇 보고로만 바뀐다. */
-export function FuelingPanel({ stage, robotStep, robotStepCount, amount, fuelType, dispensed = null, liters = null, priceNote = null }: FuelingPanelProps) {
+export function FuelingPanel({ stage, robotStep, robotStepCount, amount, fuelType, dispensed = null, liters = null, priceNote = null, adRecommendation = null }: FuelingPanelProps) {
   const title = sceneTitle(robotStep);
   const copy = COPY[stage];
   return (
@@ -74,6 +78,11 @@ export function FuelingPanel({ stage, robotStep, robotStepCount, amount, fuelTyp
 
         <div className={styles.grow} />
         <Figures fuelType={fuelType} paid={amount} dispensed={dispensed} liters={liters} mock priceNote={priceNote} showProgress live={robotStep === DISPENSE_STEP} />
+        {adRecommendation?.matched_ad && (
+          <div style={{ marginTop: 24 }}>
+            <AdRecommendationCard recommendation={adRecommendation} />
+          </div>
+        )}
         <div className={styles.grow} />
 
         <p className={styles.note} style={{ paddingTop: 28, borderTop: '1px solid var(--k-rule)' }}>{copy.next}</p>

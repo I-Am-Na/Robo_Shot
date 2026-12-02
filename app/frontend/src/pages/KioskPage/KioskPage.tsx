@@ -20,6 +20,7 @@ import { FuelPriceBoard } from '@/components/molecules';
 import { KioskLayout } from '@/components/templates';
 import { usePolling } from '@/hooks/usePolling';
 import { useServerOffline } from '@/hooks/useServerOffline';
+import { getAdRecommendationByCar, getAdRecommendationByLine } from '@/services/adService';
 import { getActiveAlert, raiseAlert } from '@/services/alertService';
 import { getActiveStop, releaseStop, requestStop } from '@/services/robotStopService';
 import { getFuelPrices, unitPriceNote } from '@/services/fuelPriceService';
@@ -39,7 +40,7 @@ import {
 import { isRecognitionSupported } from '@/services/speechRecognition';
 import { useCarStore } from '@/stores/useCarStore';
 import { REASK_DELAY_MS, useOrderStore, wait } from '@/stores/useOrderStore';
-import type { Alert, FuelPriceResponse, LineNum, RobotAction, RobotStop } from '@/types/api';
+import type { AdRecommendation, Alert, FuelPriceResponse, LineNum, RobotAction, RobotStop } from '@/types/api';
 import { computeStage, queuePosition, type KioskStage } from '@/utils/kioskStage';
 
 const POLL_MS = 1500;
@@ -51,6 +52,8 @@ const PRICE_POLL_MS = 60 * 1000;
 const ALERT_POLL_MS = 2000;
 /** 긴급 정지 상태 확인 간격 (로봇이 멈춤을 응답하면 1초 안에 화면에 반영) */
 const STOP_POLL_MS = 1000;
+/** 맞춤 광고 추천 결과 조회 간격 (대기·주유 중에 완료되면 화면에 표시) */
+const AD_POLL_MS = 2000;
 const ADMIN_CALLED_MESSAGE = '관리자에게 알렸습니다. 잠시 기다려 주세요';
 const ADMIN_ACK_MESSAGE = '관리자가 확인했습니다. 곧 도착합니다';
 const AUTO_RETRY = 2;
@@ -164,6 +167,50 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
   useEffect(() => {
     if (!actionCar) setAction(null);
   }, [actionCar]);
+
+  // 맞춤 광고 추천: 대기·주유 단계에서만 현재 차량(없으면 라인) 기준 추천 결과를 조회한다
+  const adTargetCar =
+    car && (stage === 'waiting' || stage === 'connecting' || stage === 'fueling' || stage === 'disconnecting')
+      ? car.car_num
+      : null;
+  const [adRecommendation, setAdRecommendation] = useState<AdRecommendation | null>(null);
+  const adRecRef = useRef<AdRecommendation | null>(null);
+  adRecRef.current = adRecommendation;
+  const adSeq = useRef(0);
+
+  useEffect(() => {
+    ++adSeq.current;
+    setAdRecommendation(null);
+  }, [adTargetCar, lineNum]);
+
+  const pollAd = useCallback(() => {
+    if (!adTargetCar) return;
+    const current = adRecRef.current;
+    if (
+      current &&
+      (current.car_num === adTargetCar || current.car_num === null) &&
+      (current.status === 'completed' || current.status === 'fallback' || current.status === 'failed')
+    ) {
+      return;
+    }
+    const seq = ++adSeq.current;
+    void (async () => {
+      try {
+        let rec = await getAdRecommendationByCar(adTargetCar);
+        if (!rec) {
+          const byLine = await getAdRecommendationByLine(lineNum);
+          if (byLine && (byLine.car_num === null || byLine.car_num === adTargetCar)) {
+            rec = byLine;
+          }
+        }
+        if (seq !== adSeq.current) return;
+        setAdRecommendation(rec);
+      } catch {
+        // 광고 조회 실패가 주유 키오스크 동작을 방해하지 않는다
+      }
+    })();
+  }, [adTargetCar, lineNum]);
+  usePolling(pollAd, AD_POLL_MS);
 
   // ---- 음성 ----
   const say = useCallback(async (text: string) => {
@@ -374,6 +421,7 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
           dispensed={dispensed}
           liters={liters}
           priceNote={priceNote}
+          adRecommendation={adRecommendation}
         />
       );
       break;
@@ -391,7 +439,14 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
       );
       break;
     case 'waiting':
-      body = <WaitingPanel myLine={lineNum} busyLine={busyLine} position={car ? queuePosition(cars, car) : 1} />;
+      body = (
+        <WaitingPanel
+          myLine={lineNum}
+          busyLine={busyLine}
+          position={car ? queuePosition(cars, car) : 1}
+          adRecommendation={adRecommendation}
+        />
+      );
       break;
     case 'fault':
       body = <FaultPanel robotStep={result.robotStep} message={action?.message ?? null} />;

@@ -1,12 +1,13 @@
 import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import type { CarItem, RobotAction } from '@/types/api';
+import type { AdRecommendation, CarItem, RobotAction } from '@/types/api';
 import { useCarStore } from '@/stores/useCarStore';
 import { useOrderStore } from '@/stores/useOrderStore';
 import { KioskPage } from './KioskPage';
 
 let cars: CarItem[] = [];
 let action: RobotAction | null = null;
+let adRec: AdRecommendation | null = null;
 vi.mock('@/services/carService', () => ({
   listCars: vi.fn(async () => cars),
   completeFueling: vi.fn(),
@@ -16,6 +17,11 @@ vi.mock('@/services/carService', () => ({
 vi.mock('@/services/robotService', () => ({
   getLatestRobotAction: vi.fn(async () => action),
   getRobotLink: vi.fn(async () => ({ success: true, message: 'connected', connected: true, last_seen_at: null, seconds_since: 0.3, timeout_seconds: 3 })),
+}));
+vi.mock('@/services/adService', async (orig) => ({
+  ...(await orig<object>()),
+  getAdRecommendationByCar: vi.fn(async () => adRec),
+  getAdRecommendationByLine: vi.fn(async () => adRec),
 }));
 vi.mock('@/services/speech', async (orig) => ({ ...(await orig<object>()), speak: vi.fn(async () => undefined), unlockSpeech: vi.fn() }));
 
@@ -36,6 +42,7 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   cars = [];
   action = null;
+  adRec = null;
   useCarStore.setState({ cars: [], lastFetchedAt: null });
   useOrderStore.setState({ carNum: null });
 });
@@ -88,6 +95,35 @@ it('moves through idle → order → payment → robot steps → done for its ow
 
 it('waiting car on this line sees queue screen', async () => {
   cars = [car({ status: 'paid', line_num: 1, car_num: '11가1111' }), car({ status: 'waiting' })];
+  adRec = {
+    session_id: '12가3456',
+    car_num: '12가3456',
+    line_num: 2,
+    status: 'completed',
+    context: null,
+    analysis: null,
+    matched_ad: {
+      ad: {
+        id: 'ad-coffee',
+        search_document: '아이스 아메리카노',
+        product_name: '아이스 아메리카노',
+        category: '음료',
+        price: 3000,
+        image_url: '/static/ads/iced-coffee.jpg',
+        video_url: '',
+        ad_copy_hint: '시원한 커피',
+        fallback_tts_template: '',
+      },
+      similarity: 0.9,
+      distance: 0.1,
+    },
+    candidates: [],
+    tts_message: '대기하시는 동안 시원한 아이스 아메리카노 한 잔 어떠세요?',
+    used_fallback_tts: false,
+    error: null,
+    created_at: now(),
+    updated_at: now(),
+  };
   render(
     <MemoryRouter initialEntries={['/kiosk/2']}>
       <Routes><Route path="/kiosk/:line" element={<KioskPage />} /></Routes>
@@ -96,6 +132,8 @@ it('waiting car on this line sees queue screen', async () => {
   await tick();
   expect(screen.getByText('앞 차량 주유가 끝나면 바로 시작합니다')).toBeInTheDocument();
   expect(screen.getByText('1번 라인 차량을 주유하고 있습니다')).toBeInTheDocument();
+  expect(await screen.findByText('아이스 아메리카노')).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: '아이스 아메리카노' })).toHaveAttribute('src', '/static/ads/iced-coffee.jpg');
 });
 
 it('shows the offline banner when the server stops answering, only in the real window', async () => {
