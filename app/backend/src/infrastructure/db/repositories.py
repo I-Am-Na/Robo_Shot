@@ -1,3 +1,4 @@
+from datetime import datetime
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.mysql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -159,6 +160,14 @@ class SqlAlchemyRobotActionRepository(RobotActionRepository):
 
     async def delete_all(self) -> int:
         return (await self._session.execute(delete(RobotActionModel))).rowcount
+
+    async def list_created_between(self, start: datetime, end: datetime) -> list[RobotAction]:
+        rows = await self._session.scalars(
+            select(RobotActionModel)
+            .where(RobotActionModel.created_at >= start, RobotActionModel.created_at < end)
+            .order_by(RobotActionModel.id)
+        )
+        return [_to_action(row) for row in rows]
 
     async def list_recent(self, limit: int, car_num: str | None = None) -> list[RobotAction]:
         stmt = select(RobotActionModel)

@@ -13,7 +13,10 @@ vi.mock('@/services/carService', () => ({
   visitCar: vi.fn(),
   orderFuelType: vi.fn(async () => undefined),
 }));
-vi.mock('@/services/robotService', () => ({ getLatestRobotAction: vi.fn(async () => action) }));
+vi.mock('@/services/robotService', () => ({
+  getLatestRobotAction: vi.fn(async () => action),
+  getRobotLink: vi.fn(async () => ({ success: true, message: 'connected', connected: true, last_seen_at: null, seconds_since: 0.3, timeout_seconds: 3 })),
+}));
 vi.mock('@/services/speech', async (orig) => ({ ...(await orig<object>()), speak: vi.fn(async () => undefined), unlockSpeech: vi.fn() }));
 
 const now = () => new Date().toISOString();

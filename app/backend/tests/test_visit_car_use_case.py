@@ -97,6 +97,9 @@ class InMemoryRobotActionRepository(RobotActionRepository):
         self.items.clear()
         return n
 
+    async def list_created_between(self, start, end) -> list[RobotAction]:
+        return [a for a in self.items.values() if start <= a.created_at < end]
+
     async def list_recent(self, limit: int, car_num: str | None = None) -> list[RobotAction]:
         rows = [a for a in self.items.values() if car_num is None or a.car_num == car_num]
         return sorted(rows, key=lambda a: a.id, reverse=True)[:limit]

@@ -2,20 +2,20 @@
   height: 120px;
   flex: none;
   display: grid;
-  grid-template-columns: 340px minmax(0, 1fr) 300px;
+  grid-template-columns: 380px minmax(0, 1fr) 440px;
   align-items: center;
   gap: 24px;
   padding: 0 64px;
   box-sizing: border-box;
   background: var(--k-head);
   color: var(--k-head-ink);
-  box-shadow: inset 0 -3px 0 var(--k-yellow);
 }
 
 .brand {
   display: flex;
   align-items: center;
   gap: 14px;
+  white-space: nowrap;
 }
 
 .mark {
@@ -23,8 +23,9 @@
 }
 
 .name {
-  font-size: 32px;
-  font-weight: 800;
+  font-family: var(--k-num);
+  font-size: 30px;
+  font-weight: 400;
   letter-spacing: -0.01em;
   color: var(--k-head-ink);
 }
@@ -43,7 +44,36 @@
 
 .car {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: 28px;
+}
+
+/* 로봇 연결 상태: 작은 점 + 한 줄 */
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 20px;
+  color: var(--k-head-muted);
+  white-space: nowrap;
+}
+
+.linkDot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--k-green);
+  box-shadow: 0 0 10px var(--k-green);
+}
+
+.linkLost {
+  color: var(--k-warn);
+}
+
+.linkLost .linkDot {
+  background: var(--k-warn);
+  box-shadow: none;
 }
 
 .carLabel {
@@ -53,9 +83,9 @@
 }
 
 .plate {
-  font-size: 36px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  font-size: 30px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
 }
 
 .appear {

@@ -17,7 +17,8 @@ body {
   font-family: 'Pretendard Variable', Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', system-ui, sans-serif;
   font-size: var(--font-size-md);
   color: var(--color-text);
-  background: var(--color-bg);
+  background: linear-gradient(180deg, var(--color-bg-top) 0, var(--color-bg) 480px, var(--color-bg-bottom) 100%) fixed;
+  min-height: 100vh;
   -webkit-font-smoothing: antialiased;
 }
 

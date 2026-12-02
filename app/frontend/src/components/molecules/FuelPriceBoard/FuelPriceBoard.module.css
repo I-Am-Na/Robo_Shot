@@ -6,10 +6,10 @@
   height: 84px;
   padding: 0 24px 0 22px;
   box-sizing: border-box;
-  border-radius: 12px;
-  background: var(--k-head);
+  border-radius: 999px;
+  background: var(--k-sheet);
   color: var(--k-head-ink);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  box-shadow: inset 0 0 0 1px var(--k-rule);
   flex: none;
 }
 
@@ -67,7 +67,7 @@
   height: 60px;
   padding: 0 16px;
   box-sizing: border-box;
-  border-radius: 8px;
+  border-radius: 999px;
   background: rgb(255 255 255 / 0.05);
   align-content: center;
   flex-wrap: nowrap;
@@ -76,8 +76,8 @@
 
 /* 지금 차량의 유종 */
 .current {
-  background: rgb(245 180 0 / 0.14);
-  box-shadow: inset 0 0 0 1.5px var(--k-yellow);
+  background: var(--k-green-soft);
+  box-shadow: inset 0 0 0 1.5px var(--k-green);
 }
 
 .name {

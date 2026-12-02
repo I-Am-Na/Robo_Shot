@@ -52,7 +52,14 @@ export function PaymentPage() {
           <Text muted>결제 정보가 올바르지 않습니다. QR을 다시 찍어주세요.</Text>
         ) : (
           <>
-            <div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span className={styles.amountLabel}>결제할 금액</span>
+              <span className={styles.amount}>
+                {amount.toLocaleString('ko-KR')}
+                <span className={styles.amountUnit}> 원</span>
+              </span>
+            </div>
+            <div className={styles.details}>
               <InfoRow label="차량번호" value={car} />
               <InfoRow label="유종" value={fuel} />
               <InfoRow label="금액" value={formatWon(amount)} />
@@ -76,6 +83,9 @@ export function PaymentPage() {
                     <Text size="sm">결제에 실패했습니다: {error ?? '알 수 없는 오류'}</Text>
                   </div>
                 )}
+                <p className={styles.note} style={{ margin: 0 }}>
+                  시연용 테스트 결제입니다. 카드 정보는 받지 않으며 실제로 돈이 나가지 않습니다.
+                </p>
                 <Button onClick={submit} disabled={state === 'paying' || expired}>
                   {state === 'paying' ? '결제 중…' : `${formatWon(amount)} 결제하기`}
                 </Button>

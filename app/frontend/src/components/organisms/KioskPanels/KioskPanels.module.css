@@ -504,3 +504,89 @@
 .payTimerUrgent .payTimerBar > span {
   background: var(--k-warn);
 }
+
+
+/* ==== 네이비 프리미엄 (docs/design-preview 시안) ====
+ * 그림 칸은 오른쪽, 은은한 빛 위에. 큰 숫자는 가는 Outfit. 버튼은 둥근 알약.
+ */
+.scene {
+  order: 2;
+  border-right: 0;
+  background: radial-gradient(closest-side, rgb(120 170 255 / 0.13), transparent) 50% 58% / 115% 85% no-repeat;
+}
+
+.task {
+  order: 1;
+}
+
+.title {
+  font-weight: 300;
+  letter-spacing: -0.01em;
+}
+
+.figNum {
+  font-family: var(--k-num);
+  font-weight: 200;
+  letter-spacing: -0.03em;
+}
+
+.opt {
+  border-radius: 20px;
+  border-width: 1px;
+  font-weight: 500;
+}
+
+.opt[aria-pressed='true'] {
+  border-width: 2px;
+}
+
+.primary {
+  border-radius: 999px;
+}
+
+.secondary {
+  border-radius: 999px;
+}
+
+.fillBar > span {
+  box-shadow: 0 0 18px var(--k-yellow);
+}
+
+.qr {
+  padding: 28px;
+  border: 0;
+  border-radius: 28px;
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.45), 0 0 0 8px var(--k-green-soft);
+}
+
+/* ---- 완료: 영수증 QR (실제 /receipt 주소) ---- */
+.receipt {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin-top: 32px;
+  padding: 16px 24px 16px 16px;
+  border-radius: 22px;
+  background: var(--k-sheet);
+  border: 1px solid var(--k-rule);
+}
+
+.receiptQr {
+  flex: none;
+  padding: 12px;
+  border-radius: 14px;
+  background: #fff;
+  line-height: 0;
+}
+
+.receiptText {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.receiptTitle {
+  font-size: 28px;
+  font-weight: 500;
+}

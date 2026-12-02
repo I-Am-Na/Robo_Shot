@@ -8,6 +8,7 @@ from src.application.robot_link.heartbeat import RobotHeartbeat
 from src.application.robot_action.dto import CreateRobotActionInput, UpdateRobotActionInput
 from src.application.robot_action.use_cases import (
     CreateRobotActionUseCase,
+    GetTodayStatsUseCase,
     ListRobotActionsUseCase,
     UpdateRobotActionUseCase,
 )
@@ -15,6 +16,7 @@ from src.core.dependencies import (
     get_create_robot_action_use_case,
     get_list_robot_actions_use_case,
     get_robot_heartbeat,
+    get_today_stats_use_case,
     get_robot_task_use_case,
     get_update_robot_action_use_case,
 )
@@ -28,6 +30,7 @@ from src.presentation.api.v1.schemas import (
     RobotActionUpdateRequest,
     RobotLinkResponse,
     RobotTaskResponse,
+    TodayStatsResponse,
 )
 
 logger = logging.getLogger(__name__)
@@ -84,6 +87,16 @@ async def get_robot_link(heartbeat: RobotHeartbeat = Depends(get_robot_heartbeat
         last_seen_at=s.last_seen_at,
         seconds_since=s.seconds_since,
         timeout_seconds=s.timeout_s,
+    )
+
+
+@router.get("/robot/stats/today", response_model=TodayStatsResponse)
+async def get_today_stats(use_case: GetTodayStatsUseCase = Depends(get_today_stats_use_case)):
+    """대시보드 '오늘 현황': 오늘 끝난 주유 건수·금액·주유량·실패율."""
+    s = await use_case.execute()
+    return TodayStatsResponse(
+        success=True, count=s.count, succeeded=s.succeeded, failed=s.failed,
+        amount=s.amount, liters=s.liters, fail_rate=s.fail_rate,
     )
 
 

@@ -32,19 +32,17 @@
   box-sizing: border-box;
   overflow: hidden;
   transform-origin: center center;
-  background: var(--k-ground);
+  background: linear-gradient(180deg, var(--k-ground-top) 0%, var(--k-ground) 50%, var(--k-ground-bottom) 100%);
 }
 
-/* 가운데 흰 작업 영역: 왼쪽 차량·로봇 그림 / 오른쪽 고객 작업 (높이 848px 고정) */
+/* 가운데 작업 영역: 왼쪽 고객 작업 / 오른쪽 차량·로봇 그림 (높이 848px 고정). 카드 없이 바탕 위에 */
 .stage {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 820px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 820px;
   margin: 20px 48px 0;
-  background: var(--k-sheet);
-  border-radius: 16px;
-  box-shadow: 0 1px 2px rgb(17 24 39 / 0.06);
+  border-radius: 24px;
   overflow: hidden;
   animation: stageIn 480ms var(--k-ease) both;
 }
@@ -77,7 +75,12 @@
   flex: none;
   display: flex;
   transform-origin: center center;
-  background: var(--k-ground);
+  background: linear-gradient(180deg, var(--k-ground-top) 0%, var(--k-ground) 50%, var(--k-ground-bottom) 100%);
+}
+
+/* 광고 칸 옆에서는 키오스크 바탕을 투명하게 해 한 장의 그라디언트로 이어지게 */
+.split > .frame {
+  background: transparent;
 }
 
 .aside {

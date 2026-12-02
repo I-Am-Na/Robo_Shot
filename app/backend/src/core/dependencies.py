@@ -17,6 +17,7 @@ from src.application.car.use_cases import (
 )
 from src.application.robot_action.use_cases import (
     CreateRobotActionUseCase,
+    GetTodayStatsUseCase,
     ListRobotActionsUseCase,
     UpdateRobotActionUseCase,
 )
@@ -125,6 +126,10 @@ def get_create_robot_action_use_case(session: AsyncSession = Depends(get_session
 
 def get_update_robot_action_use_case(session: AsyncSession = Depends(get_session)) -> UpdateRobotActionUseCase:
     return UpdateRobotActionUseCase(SqlAlchemyUnitOfWork(session), clock=now_local)
+
+
+def get_today_stats_use_case(session: AsyncSession = Depends(get_session)) -> GetTodayStatsUseCase:
+    return GetTodayStatsUseCase(SqlAlchemyUnitOfWork(session), clock=now_local)
 
 
 def get_list_robot_actions_use_case(session: AsyncSession = Depends(get_session)) -> ListRobotActionsUseCase:

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Text } from '@/components/atoms';
-import { AlertBoard, CarEntrySimulator, ConnectionStatus, RobotStopBanner, CarStatusTable, SettingsMenu, VoiceOrderPanel } from '@/components/organisms';
+import { AlertBoard, CarEntrySimulator, ConnectionStatus, PriceCard, RobotStopBanner, TodayStats, CarStatusTable, SettingsMenu, VoiceOrderPanel } from '@/components/organisms';
 import { useAlertChime } from '@/hooks/useAlertChime';
 import { usePolling } from '@/hooks/usePolling';
 import { useServerOffline } from '@/hooks/useServerOffline';
@@ -17,8 +17,9 @@ import {
 import { isRecognitionSupported } from '@/services/speechRecognition';
 import { acknowledgeAlert, listActiveAlerts, resolveAlert } from '@/services/alertService';
 import { getActiveStop, releaseStop } from '@/services/robotStopService';
-import { getRobotLink } from '@/services/robotService';
-import type { Alert, RobotLinkResponse, RobotStop } from '@/types/api';
+import { getRobotLink, getTodayStats } from '@/services/robotService';
+import { getFuelPrices } from '@/services/fuelPriceService';
+import type { Alert, FuelPriceResponse, RobotLinkResponse, RobotStop, TodayStatsResponse } from '@/types/api';
 import { useCarStore } from '@/stores/useCarStore';
 import { REASK_DELAY_MS, useOrderStore, wait, type OrderPhase } from '@/stores/useOrderStore';
 import { KioskPage } from '@/pages/KioskPage';
@@ -27,6 +28,10 @@ import styles from './DashboardPage.module.css';
 const POLL_INTERVAL_MS = 3000;
 /** 관리자 호출은 차량 목록보다 자주 확인한다 */
 const ALERT_POLL_MS = 2000;
+/** 오늘 현황은 주유가 끝날 때만 바뀌므로 자주 묻지 않는다 */
+const STATS_POLL_MS = 10 * 1000;
+/** 서버가 1시간마다 갱신하는 단가 */
+const PRICE_POLL_MS = 60 * 1000;
 /** 테스트 패널·직접 입력 칸은 개발 서버(npm run dev)에서만 보인다. */
 const DEV_TOOLS = import.meta.env.DEV;
 /** 알아듣지 못했을 때 자동으로 다시 묻는 횟수 */
@@ -69,6 +74,22 @@ export function DashboardPage() {
   }, []);
   usePolling(pollLink, ALERT_POLL_MS);
   const robotOffline = !server.offline && robotLink !== null && !robotLink.connected;
+
+  // ---- 오늘 현황 · 실시간 유가 ----
+  const [today, setToday] = useState<TodayStatsResponse | null>(null);
+  const pollToday = useCallback(() => {
+    getTodayStats()
+      .then(setToday)
+      .catch(() => undefined);
+  }, []);
+  usePolling(pollToday, STATS_POLL_MS);
+  const [prices, setPrices] = useState<FuelPriceResponse | null>(null);
+  const pollPrices = useCallback(() => {
+    getFuelPrices()
+      .then(setPrices)
+      .catch(() => undefined);
+  }, []);
+  usePolling(pollPrices, PRICE_POLL_MS);
 
   // ---- 화면 긴급 정지 ----
   const [robotStop, setRobotStop] = useState<RobotStop | null>(null);
@@ -167,7 +188,9 @@ export function DashboardPage() {
 
   return (
     <section className={styles.page}>
-      <ConnectionStatus serverOffline={server.offline} robot={robotLink} />
+      <div className={styles.topbar}>
+        <ConnectionStatus serverOffline={server.offline} robot={robotLink} />
+      </div>
       <RobotStopBanner
         key={robotStop?.id}
         stop={robotStop}
@@ -175,13 +198,9 @@ export function DashboardPage() {
         robotOffline={robotOffline}
         onRelease={() => void release()}
       />
-      <AlertBoard
-        alerts={alerts ?? []}
-        now={alertNow}
-        busyId={alertBusy}
-        onAcknowledge={(id) => void changeAlert(id, acknowledgeAlert)}
-        onResolve={(id) => void changeAlert(id, resolveAlert)}
-      />
+      <div className={styles.columns}>
+      <div className={styles.mainCol}>
+      <TodayStats stats={today} />
       <section className={styles.kiosks} aria-label="고객 화면">
         {([1, 2] as const).map((n) => (
           <div key={n} className={styles.kiosk}>
@@ -252,6 +271,19 @@ export function DashboardPage() {
       )}
 
       <CarStatusTable cars={visibleCars} onComplete={complete} onLeave={leave} completing={completing} />
+      </div>
+
+      <aside className={styles.sideCol}>
+        <AlertBoard
+          alerts={alerts ?? []}
+          now={alertNow}
+          busyId={alertBusy}
+          onAcknowledge={(id) => void changeAlert(id, acknowledgeAlert)}
+          onResolve={(id) => void changeAlert(id, resolveAlert)}
+        />
+        <PriceCard prices={prices} />
+      </aside>
+      </div>
     </section>
   );
 }

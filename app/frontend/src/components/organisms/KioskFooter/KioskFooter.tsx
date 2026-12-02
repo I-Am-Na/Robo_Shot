@@ -36,7 +36,7 @@ export function KioskFooter({ voiceReady, onHelp, onEmergency, emergency, board,
           </button>
           <button type="button" className={styles.stop} onClick={onEmergency}>
             <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
-              <rect x="2" y="2" width="18" height="18" rx="3" fill="#fff" />
+              <rect x="2" y="2" width="18" height="18" rx="4" fill="currentColor" />
             </svg>
             긴급 정지
           </button>

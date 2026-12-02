@@ -58,3 +58,40 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* 네이비 대시보드: 위에 연결 상태, 아래 두 칸 (왼쪽 현황·화면·차량 / 오른쪽 관리자 호출·유가) */
+.topbar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 440px;
+  gap: var(--space-6);
+  align-items: start;
+}
+
+.mainCol,
+.sideCol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.sideCol {
+  position: sticky;
+  top: var(--space-6);
+}
+
+@media (max-width: 1200px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sideCol {
+    position: static;
+    order: -1;
+  }
+}

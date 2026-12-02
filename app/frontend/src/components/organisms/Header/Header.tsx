@@ -5,21 +5,22 @@ export function Header() {
   return (
     <header className={styles.header}>
       <div className={styles.brand}>
-        <svg width="32" height="32" viewBox="0 0 44 44" aria-hidden="true">
-          <rect x="2" y="2" width="40" height="40" rx="11" fill="var(--color-primary)" />
-          <path d="M22 9c5 7 9 11.5 9 16.5a9 9 0 0 1-18 0C13 20.5 17 16 22 9z" fill="var(--color-accent)" />
+        <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
+          <circle cx="20" cy="20" r="19.25" fill="var(--color-surface-2)" stroke="var(--color-border)" strokeWidth="1.5" />
+          <path d="M20 12c3.2 4 5.3 6.8 5.3 9.6a5.3 5.3 0 0 1-10.6 0c0-2.8 2.1-5.6 5.3-9.6z" fill="none" stroke="var(--color-text)" strokeWidth="1.8" strokeLinejoin="round" />
         </svg>
         <h1 className={styles.title}>Robo-Shot</h1>
+        <span className={styles.role}>관리자</span>
       </div>
       <nav className={styles.nav}>
         <NavLink to="/" end className={({ isActive }) => (isActive ? styles.active : styles.link)}>
           대시보드
         </NavLink>
         <a href="/kiosk/1" target="_blank" rel="noreferrer" className={styles.link}>
-          고객 화면 1번
+          고객 화면 1번 ↗
         </a>
         <a href="/kiosk/2" target="_blank" rel="noreferrer" className={styles.link}>
-          고객 화면 2번
+          고객 화면 2번 ↗
         </a>
       </nav>
     </header>
