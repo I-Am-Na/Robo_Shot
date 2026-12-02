@@ -1,38 +1,62 @@
-"""주문 대화(domain OrderDialog)를 VoiceOrderService 가 쓰는 ConversationAgent 약속에 맞춘다.
+"""주문 대화(domain OrderDialog)를 LangGraph OrderSubgraph / Supervisor로 실행한다.
 
-예전에는 app/agent 패키지를 sys.path 로 불러왔다(infrastructure/voice/team_agent.py).
-지금은 대화 규칙이 domain/voice 에 있고, 발화 분석기(LLM)는 바깥에서 주입한다.
+ConversationAgent 포트(start, turn)를 그대로 유지하므로 VoiceOrderService와
+FastAPI 라우터는 내부가 LangGraph인지 알 필요 없이 동일하게 동작한다.
 """
 
 from typing import Any
 
-from src.application.voice.ports import AgentStep, VoiceServiceError
+from src.application.agents.order_subgraph import build_order_subgraph
+from src.application.agents.supervisor import (
+    EVENT_VOICE_START,
+    EVENT_VOICE_TURN,
+    build_supervisor_graph,
+)
+from src.application.voice.ports import AgentStep
 from src.domain.voice.order_dialog import OrderDialog
-from src.domain.voice.value_objects import SessionState
 
 
 class DialogOrderAgent:
-    def __init__(self, dialog: OrderDialog):
+    def __init__(self, dialog: OrderDialog, *, supervisor: Any | None = None):
         self._dialog = dialog
+        self._order_graph = build_order_subgraph(dialog)
+        self._supervisor = supervisor or build_supervisor_graph(order_graph=self._order_graph)
+
+    @property
+    def order_graph(self):
+        return self._order_graph
+
+    @property
+    def supervisor_graph(self):
+        return self._supervisor
 
     def start(self, car_num: str, saved_fuel_type: str | None) -> AgentStep:
-        state = SessionState.start(car_num, saved_fuel_type)
-        return AgentStep(reply_text=self._dialog.initial_greeting(state), phase=state.phase, session=state)
+        out = self._supervisor.invoke(
+            {
+                "event_type": EVENT_VOICE_START,
+                "car_num": car_num,
+                "order_input": {
+                    "action": "start",
+                    "car_num": car_num,
+                    "saved_fuel_type": saved_fuel_type,
+                },
+            }
+        )
+        return out["order_step"]
 
     def turn(self, session: Any, user_text: str, fuel_prices: dict[str, int]) -> AgentStep:
-        try:
-            result = self._dialog.process_turn(session, user_text, fuel_prices=fuel_prices)
-        except Exception as e:  # noqa: BLE001 - LLM·네트워크 오류는 음성 서비스 오류로 알린다
-            raise VoiceServiceError(f"AI 에이전트 오류: {e}") from e
-        order = result.confirmed_order
-        return AgentStep(
-            reply_text=result.reply_text,
-            phase=result.phase,
-            intent=result.intent,
-            should_save_fuel_type=result.should_save_fuel_type,
-            should_show_qr=result.should_show_qr,
-            fuel_type=order.fuel_type if order else None,
-            amount=order.amount if order else None,
-            liters=order.liters if order else None,
-            session=result.state,
+        car_num = getattr(session, "car_num", "")
+        out = self._supervisor.invoke(
+            {
+                "event_type": EVENT_VOICE_TURN,
+                "car_num": car_num,
+                "order_input": {
+                    "action": "turn",
+                    "car_num": car_num,
+                    "session": session,
+                    "user_text": user_text,
+                    "fuel_prices": fuel_prices,
+                },
+            }
         )
+        return out["order_step"]

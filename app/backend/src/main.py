@@ -4,9 +4,9 @@ from contextlib import asynccontextmanager
 import logging
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from src.core.config import settings
@@ -52,6 +52,29 @@ app = FastAPI(title="Robo Shot API", lifespan=lifespan)
 static_dir = Path(settings.ad_static_dir)
 if static_dir.is_dir():
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+
+
+def _resolve_media_file(subdir: str, filename: str) -> Path:
+    safe_name = Path(filename).name
+    if not safe_name or safe_name != filename:
+        raise HTTPException(status_code=400, detail="invalid filename")
+    base = Path(settings.ad_static_dir) / "ads" / subdir
+    for candidate in (base / safe_name, base / f"ad_{safe_name}"):
+        if candidate.is_file():
+            return candidate
+    raise HTTPException(status_code=404, detail="media not found")
+
+
+@app.get("/media/product/{filename}")
+async def get_product_image(filename: str):
+    """브라우저 광고 차단 확장 프로그램(ERR_BLOCKED_BY_CLIENT) 우회를 위한 중립 경로 이미지 서빙."""
+    return FileResponse(_resolve_media_file("images", filename))
+
+
+@app.get("/media/video/{filename}")
+async def get_product_video(filename: str):
+    """브라우저 광고 차단 확장 프로그램(ERR_BLOCKED_BY_CLIENT) 우회를 위한 중립 경로 동영상 서빙."""
+    return FileResponse(_resolve_media_file("videos", filename))
 
 
 @app.exception_handler(RequestValidationError)

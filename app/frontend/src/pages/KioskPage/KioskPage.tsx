@@ -20,6 +20,7 @@ import { FuelPriceBoard } from '@/components/molecules';
 import { KioskLayout } from '@/components/templates';
 import { usePolling } from '@/hooks/usePolling';
 import { useServerOffline } from '@/hooks/useServerOffline';
+import { getAdRecommendationByCar, getAdRecommendationByLine } from '@/services/adService';
 import { getActiveAlert, raiseAlert } from '@/services/alertService';
 import { getActiveStop, releaseStop, requestStop } from '@/services/robotStopService';
 import { getFuelPrices, unitPriceNote } from '@/services/fuelPriceService';
@@ -39,7 +40,7 @@ import {
 import { isRecognitionSupported } from '@/services/speechRecognition';
 import { useCarStore } from '@/stores/useCarStore';
 import { REASK_DELAY_MS, useOrderStore, wait } from '@/stores/useOrderStore';
-import type { Alert, FuelPriceResponse, LineNum, RobotAction, RobotStop } from '@/types/api';
+import type { AdRecommendation, Alert, FuelPriceResponse, LineNum, RobotAction, RobotStop } from '@/types/api';
 import { computeStage, queuePosition, type KioskStage } from '@/utils/kioskStage';
 
 const POLL_MS = 1500;
@@ -51,6 +52,8 @@ const PRICE_POLL_MS = 60 * 1000;
 const ALERT_POLL_MS = 2000;
 /** 긴급 정지 상태 확인 간격 (로봇이 멈춤을 응답하면 1초 안에 화면에 반영) */
 const STOP_POLL_MS = 1000;
+/** 맞춤 광고 추천 결과 조회 간격 (대기·주유 중에 완료되면 화면에 표시) */
+const AD_POLL_MS = 2000;
 const ADMIN_CALLED_MESSAGE = '관리자에게 알렸습니다. 잠시 기다려 주세요';
 const ADMIN_ACK_MESSAGE = '관리자가 확인했습니다. 곧 도착합니다';
 const AUTO_RETRY = 2;
@@ -165,6 +168,59 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
     if (!actionCar) setAction(null);
   }, [actionCar]);
 
+  // 맞춤 광고 추천: 오른쪽 광고 영역(AdPanel)이 붙은 고객 화면에서 현재 차량 기준 추천 결과를 조회한다
+  const showAdPanel = !embedded && AD_LINES.includes(lineNum);
+  const adTargetCar =
+    showAdPanel &&
+    car &&
+    (stage === 'order' ||
+      stage === 'payment' ||
+      stage === 'waiting' ||
+      stage === 'connecting' ||
+      stage === 'fueling' ||
+      stage === 'disconnecting')
+      ? car.car_num
+      : null;
+  const [adRecommendation, setAdRecommendation] = useState<AdRecommendation | null>(null);
+  const adSeq = useRef(0);
+
+  useEffect(() => {
+    ++adSeq.current;
+    setAdRecommendation(null);
+  }, [adTargetCar, lineNum]);
+
+  const pollAd = useCallback(() => {
+    if (!adTargetCar) return;
+    const seq = ++adSeq.current;
+    void (async () => {
+      try {
+        let rec = await getAdRecommendationByCar(adTargetCar);
+        if (!rec) {
+          const byLine = await getAdRecommendationByLine(lineNum);
+          if (byLine && (byLine.car_num === null || byLine.car_num === adTargetCar)) {
+            rec = byLine;
+          }
+        }
+        if (seq !== adSeq.current) return;
+        setAdRecommendation((prev) => {
+          if (
+            prev &&
+            rec &&
+            prev.session_id === rec.session_id &&
+            prev.status === rec.status &&
+            prev.updated_at === rec.updated_at
+          ) {
+            return prev;
+          }
+          return rec;
+        });
+      } catch {
+        // 광고 조회 실패가 주유 키오스크 동작을 방해하지 않는다
+      }
+    })();
+  }, [adTargetCar, lineNum]);
+  usePolling(pollAd, AD_POLL_MS);
+
   // ---- 음성 ----
   const say = useCallback(async (text: string) => {
     if (voiceRef.current) await speak(text);
@@ -214,6 +270,25 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
     unlockSpeech();
     setVoiceReady(true);
   };
+
+  // 맞춤 광고 추천 TTS: 대기·주유 단계에서만(음성 주문과 충돌 방지) 세션당 1회 읽어준다
+  const spokenAd = useRef<string | null>(null);
+  useEffect(() => {
+    if (embedded || !voiceReady) return;
+    if (stage !== 'waiting' && stage !== 'connecting' && stage !== 'fueling') return;
+    if (!adRecommendation) return;
+    if (adRecommendation.status !== 'completed' && adRecommendation.status !== 'fallback') return;
+    const msg = adRecommendation.tts_message.trim();
+    if (!msg) return;
+    const key = `${adRecommendation.session_id}:${adRecommendation.updated_at}`;
+    if (spokenAd.current === key) return;
+    const timer = window.setTimeout(() => {
+      if (!voiceRef.current || spokenAd.current === key) return;
+      spokenAd.current = key;
+      void say(msg);
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [adRecommendation, embedded, stage, voiceReady, say]);
 
   const showToast = (text: string) => {
     setToast(text);
@@ -419,7 +494,7 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
       stageKey={STAGE_KEY[stage] ?? stage}
       danger={stage === 'emergency'}
       onFirstTouch={firstTouch}
-      aside={!embedded && AD_LINES.includes(lineNum) ? <AdPanel /> : undefined}
+      aside={showAdPanel ? <AdPanel recommendation={adRecommendation} /> : undefined}
       header={<KioskHeader lineNum={lineNum} carNum={car?.car_num} robotLink={robotLink} stepper={stage === 'idle' ? null : stepper} />}
       footer={
         <KioskFooter

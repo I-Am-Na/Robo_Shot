@@ -161,3 +161,65 @@ export interface TodayStatsResponse extends BaseResponse {
   liters: number;
   fail_rate: number;
 }
+
+/** 상황 인식 맞춤형 광고 추천 상태 */
+export type AdRecommendationStatus = 'pending' | 'running' | 'completed' | 'fallback' | 'failed';
+
+export interface AdItem {
+  id: string;
+  search_document: string;
+  product_name: string;
+  category: string;
+  price: number;
+  image_url: string;
+  video_url: string;
+  ad_copy_hint: string;
+  fallback_tts_template: string;
+}
+
+export interface MatchedAd {
+  ad: AdItem;
+  similarity: number;
+  distance: number;
+}
+
+export interface AdEnvironmentContext {
+  mode: 'live' | 'override';
+  date: string;
+  day_of_week: string;
+  is_weekend: boolean;
+  hour: number;
+  time_slot: string;
+  temperature_c: number;
+  weather_code: number | null;
+  weather_label: string;
+  weather_stale: boolean;
+  weather_source: string;
+}
+
+export interface AdSituationAnalysis {
+  vehicle_type: string;
+  vehicle_features: string[];
+  situation_summary: string;
+  search_query: string;
+}
+
+export interface AdRecommendation {
+  session_id: string;
+  car_num: string | null;
+  line_num: LineNum | null;
+  status: AdRecommendationStatus;
+  context: AdEnvironmentContext | null;
+  analysis: AdSituationAnalysis | null;
+  matched_ad: MatchedAd | null;
+  candidates: MatchedAd[];
+  tts_message: string;
+  used_fallback_tts: boolean;
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdRecommendationResponse extends BaseResponse {
+  recommendation: AdRecommendation | null;
+}

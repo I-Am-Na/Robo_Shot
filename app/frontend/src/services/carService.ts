@@ -18,11 +18,21 @@ export async function listCars(limit = 50): Promise<CarItem[]> {
   return res.cars;
 }
 
-/** 차량 진입(YOLO가 보내는 요청과 같음). 처리 후 상태를 돌려준다. */
-export async function visitCar(carNum: string, lineNum: LineNum, isLine: boolean): Promise<CarVisitResponse> {
+/** 차량 진입(YOLO가 보내는 요청과 같음). snapshotB64가 있으면 서버에서 광고 추천도 백그라운드로 시작한다. */
+export async function visitCar(
+  carNum: string,
+  lineNum: LineNum,
+  isLine: boolean,
+  snapshotB64?: string | null,
+): Promise<CarVisitResponse> {
   return request<CarVisitResponse>('/car', {
     method: 'PUT',
-    body: JSON.stringify({ car_num: carNum, is_line: isLine, line_num: lineNum }),
+    body: JSON.stringify({
+      car_num: carNum,
+      is_line: isLine,
+      line_num: lineNum,
+      ...(snapshotB64 ? { snapshot_b64: snapshotB64 } : {}),
+    }),
   });
 }
 
