@@ -8,10 +8,11 @@ pydantic==2.14.4
 pydantic-settings==2.16.3
 cryptography==50.0.2
 
-# AI 음성 주문 (OpenAI STT·TTS + 주문 대화 에이전트: LangChain + gpt-4o)
+# AI 음성 주문 (OpenAI STT·TTS + 주문 대화 에이전트: LangChain + LangGraph + gpt-4o)
 openai==3.60.0
 langchain-openai==1.8.5
 langchain-core==1.8.5
+langgraph==1.2.25
 python-dotenv==1.2.4
 
 # 상황 인식 맞춤형 광고 추천 (Open-Meteo HTTP + 이미지 리사이즈 + 로컬 임베딩 + ChromaDB)

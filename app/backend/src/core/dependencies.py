@@ -325,3 +325,21 @@ def get_ad_recommendation_service():
             tts_timeout_seconds=settings.ad_tts_timeout_seconds,
         )
     return _ad_recommendation_service
+
+
+def get_agent_supervisor():
+    """주문 Subgraph + 광고 추천 Subgraph를 묶은 통합 LangGraph Supervisor를 반환한다."""
+    from src.application.agents.supervisor import build_supervisor_graph
+
+    ad_service = get_ad_recommendation_service()
+    order_graph = None
+    try:
+        _, order_agent = _voice_components()
+        order_graph = order_agent.order_graph
+    except Exception:  # noqa: BLE001 - 음성 미설정 시에도 광고 Subgraph만으로 Supervisor 구성 가능
+        order_graph = None
+
+    return build_supervisor_graph(
+        ad_graph=ad_service.ad_graph,
+        order_graph=order_graph,
+    )
