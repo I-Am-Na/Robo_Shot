@@ -42,14 +42,14 @@
 }
 
 .hold {
-  background: #f59e0b;
-  color: var(--k-ink) !important;
+  background: var(--k-warn);
+  color: var(--k-green-ink) !important;
   font-weight: 700 !important;
 }
 
 .stop {
   background: var(--k-danger);
-  color: #fff !important;
+  color: var(--k-danger-ink) !important;
   font-weight: 700 !important;
 }
 

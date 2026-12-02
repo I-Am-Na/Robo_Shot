@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
 import { RobotScene } from '@/components/organisms/RobotScene';
+import { buildReceiptUrl } from '@/services/paymentService';
 import styles from './KioskPanels.module.css';
 import { Figures } from './Figures';
-import { Check, ScenePanel } from './ScenePanel';
+import { ScenePanel } from './ScenePanel';
 
 export interface DonePanelProps {
   amount: number | null;
@@ -14,19 +16,20 @@ export interface DonePanelProps {
   liters?: number | null;
   /** 리터 계산에 쓴 단가 안내 */
   priceNote?: string | null;
+  /** 영수증 QR에 담을 차량번호. 없으면 QR 대신 안내만 */
+  carNum?: string | null;
 }
 
-type Receipt = 'phone' | 'none';
-
-const RECEIPTS: { key: Receipt; label: string; note: string }[] = [
-  { key: 'phone', label: '휴대폰에서 보기', note: '결제한 휴대폰의 결제 화면에서 영수증을 볼 수 있습니다.' },
-  { key: 'none', label: '받지 않기', note: '영수증 없이 마칩니다.' },
-];
 
 /** 6 · 완료. 출발 안내는 로봇의 분리 완료 보고가 있을 때만. */
-export function DonePanel({ amount, fuelType, robotConfirmed, dispensed = null, liters = null, priceNote = null }: DonePanelProps) {
-  const [receipt, setReceipt] = useState<Receipt | null>(null);
-  const chosen = RECEIPTS.find((r) => r.key === receipt);
+export function DonePanel({ amount, fuelType, robotConfirmed, dispensed = null, liters = null, priceNote = null, carNum = null }: DonePanelProps) {
+  // 영수증 시각은 완료 화면이 처음 열린 때로 고정 (다시 그려도 QR이 바뀌지 않게)
+  const [doneAt] = useState(() => Date.now());
+  const paidAmount = dispensed ?? amount;
+  const receiptUrl =
+    carNum && fuelType && paidAmount
+      ? buildReceiptUrl({ carNum, fuelType, amount: paidAmount, liters, at: doneAt })
+      : null;
   return (
     <>
       <ScenePanel
@@ -52,18 +55,17 @@ export function DonePanel({ amount, fuelType, robotConfirmed, dispensed = null, 
           <Figures fuelType={fuelType} paid={amount} dispensed={dispensed} liters={liters} mock priceNote={priceNote} />
         </div>
 
-        <div role="group" aria-labelledby="k-receipt" className={styles.group} style={{ marginTop: 36 }}>
-          <div className={styles.labelRow}><p id="k-receipt" className={styles.label}>영수증</p></div>
-          <div className={styles.grid2}>
-            {RECEIPTS.map((r) => (
-              <button key={r.key} type="button" className={`${styles.opt} ${styles.small}`} aria-pressed={receipt === r.key} onClick={() => setReceipt(r.key)}>
-                {r.label}
-                {receipt === r.key && <Check className={styles.ck} />}
-              </button>
-            ))}
+        {receiptUrl && (
+          <div className={styles.receipt} aria-label="영수증 QR">
+            <span className={styles.receiptQr}>
+              <QRCodeSVG value={receiptUrl} size={120} marginSize={0} title="영수증 QR 코드" />
+            </span>
+            <span className={styles.receiptText}>
+              <span className={styles.receiptTitle}>영수증 받기</span>
+              <span className={styles.note}>QR을 찍으면 휴대폰으로 영수증이 열립니다</span>
+            </span>
           </div>
-          <p className={styles.note} style={{ minHeight: 36 }}>{chosen?.note ?? ''}</p>
-        </div>
+        )}
 
         <div className={styles.grow} />
 

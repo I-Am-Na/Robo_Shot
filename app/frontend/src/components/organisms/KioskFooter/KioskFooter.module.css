@@ -19,25 +19,30 @@
 
 .actions {
   display: flex;
-  gap: 16px;
+  gap: 12px;
   flex: none;
+  padding: 10px;
+  border-radius: 999px;
+  background: rgb(20 33 58 / 0.92);
+  border: 1px solid #263756;
+  box-shadow: 0 20px 50px rgb(0 0 0 / 0.45);
 }
 
 .help,
 .stop {
-  height: 80px;
-  padding: 0 36px;
-  border-radius: 12px;
+  height: 84px;
+  padding: 0 38px;
+  border-radius: 999px;
   font-family: inherit;
   font-size: 26px;
   cursor: pointer;
 }
 
 .help {
-  border: 1.5px solid var(--k-rule2);
-  background: var(--k-sheet);
+  border: 0;
+  background: #2a3b5c;
   color: var(--k-ink);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .stop {
@@ -46,7 +51,7 @@
   gap: 14px;
   border: 0;
   background: var(--k-danger);
-  color: #fff;
+  color: var(--k-danger-ink);
   font-weight: 700;
 }
 
@@ -66,7 +71,7 @@
   height: 72px;
   padding: 0 24px;
   box-sizing: border-box;
-  border-radius: 12px;
+  border-radius: 999px;
   background: var(--k-yellow-soft);
   box-shadow: inset 0 0 0 2px var(--k-yellow);
   color: var(--k-ink);

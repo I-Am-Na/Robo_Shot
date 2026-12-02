@@ -5,46 +5,51 @@
   font-family: var(--k-font);
 }
 
-/* 관절: 로봇이 보고한 자세로 바뀔 때만 천천히 회전 (SVG 기준점 0 0 = 각 관절 위치) */
-.joint {
-  transition: transform 1600ms var(--k-ease);
-}
-
-.link,
-.jointRing {
-  transition: stroke 600ms var(--k-ease);
-}
-
 /* 차량이 오른쪽에서 들어와 정차 */
 .car {
   transition: transform 1400ms var(--k-ease), opacity 900ms var(--k-ease);
 }
 
+/* 노즐·호스: 로봇이 보고한 자세로 바뀔 때만 천천히 움직인다 */
+.nozzle {
+  transition: transform 1600ms var(--k-ease);
+}
+
+.hose {
+  transition: d 1600ms var(--k-ease);
+}
+
 .door {
-  fill: var(--k-sheet);
-  stroke: var(--k-ink);
+  fill: var(--k-car-mid);
+  stroke: var(--k-rule2);
 }
 
 .open {
-  fill: var(--k-soft);
+  stroke: var(--k-green);
   stroke-dasharray: 4 3;
 }
 
 .sealed {
-  fill: var(--k-sheet);
+  stroke: var(--k-green);
 }
 
-/* 로봇이 '주유' 단계를 보고했을 때만 노즐 안쪽으로 흐름 표시 */
-.flow {
-  stroke-dasharray: 5 9;
-  animation: flow 1.2s linear infinite;
+/* 로봇이 '주유' 단계를 보고했을 때만 노즐 둘레가 천천히 퍼진다 */
+.ring,
+.ring2 {
+  transform-origin: 0 0;
+  animation: ripple 2.4s var(--k-ease) infinite;
 }
 
-@keyframes flow {
-  to { stroke-dashoffset: 28; }
+.ring2 {
+  animation-delay: 0.6s;
+}
+
+@keyframes ripple {
+  0% { transform: scale(0.7); opacity: 1; }
+  100% { transform: scale(1.25); opacity: 0.2; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .joint, .car, .link, .jointRing { transition: none; }
-  .flow { animation: none; }
+  .car, .nozzle, .hose { transition: none; }
+  .ring, .ring2 { animation: none; }
 }

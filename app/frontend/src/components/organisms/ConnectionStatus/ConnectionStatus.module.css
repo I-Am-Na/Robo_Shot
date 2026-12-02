@@ -28,7 +28,7 @@
 
 .bad {
   background: var(--color-danger);
-  color: #fff;
+  color: var(--color-on-danger);
 }
 
 .unknown {

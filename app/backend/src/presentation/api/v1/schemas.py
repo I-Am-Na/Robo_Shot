@@ -157,6 +157,17 @@ class RobotActionResponse(BaseModel):
     action: RobotActionItem | None = None
 
 
+class TodayStatsResponse(BaseModel):
+    success: bool
+    message: str = ""
+    count: int = Field(..., description="오늘 끝난 주유 (성공 + 실패)")
+    succeeded: int
+    failed: int
+    amount: int = Field(..., description="실제 주유 금액 합(원)")
+    liters: float
+    fail_rate: float = Field(..., description="실패율(%)")
+
+
 class RobotActionListResponse(BaseModel):
     success: bool
     message: str

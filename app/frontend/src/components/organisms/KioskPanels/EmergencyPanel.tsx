@@ -61,7 +61,7 @@ export function EmergencyPanel({
         <p className={`${styles.eyebrow} ${styles.danger}`}>
           <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
             <path d="M10 1h12l9 9v12l-9 9H10l-9-9V10z" fill="currentColor" />
-            <rect x="9" y="14" width="14" height="4" rx="1.5" fill="#fff" />
+            <rect x="9" y="14" width="14" height="4" rx="1.5" fill="var(--k-danger-ink)" />
           </svg>
           긴급 정지
         </p>

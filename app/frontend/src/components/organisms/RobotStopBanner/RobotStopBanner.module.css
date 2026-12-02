@@ -13,7 +13,7 @@
 /* 정지를 확인하지 못함: 더 강하게 */
 .failed {
   background: var(--color-danger);
-  color: #fff;
+  color: var(--color-on-danger);
 }
 
 .info {
@@ -30,7 +30,7 @@
 }
 
 .failed .title {
-  color: #fff;
+  color: var(--color-on-danger);
 }
 
 .meta {
@@ -59,6 +59,6 @@
   padding: 6px 10px;
   border-radius: var(--radius-md);
   background: var(--color-danger);
-  color: #fff;
+  color: var(--color-on-danger);
   font-size: var(--font-size-md);
 }

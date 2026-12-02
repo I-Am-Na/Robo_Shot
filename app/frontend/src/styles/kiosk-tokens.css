@@ -1,45 +1,56 @@
 /*
- * 고객용 키오스크 디자인 값: 미래형 주유소
- * 짙은 그래파이트 상단 바 + 차가운 밝은 회색 바탕 + 흰 작업 영역. 무늬·질감 없음 (눈 피로 줄이기).
- * 초록(에메랄드): 주요 버튼·선택·완료 / 노랑(앰버): 현재 단계·주유 진행·정지선
- * 주황: 대기·주의만 / 빨강: 긴급 정지만.
+ * 고객용 키오스크 디자인 값: 네이비 프리미엄 (docs/design-preview 시안)
+ * 짙은 네이비 바탕 위에 반투명 네이비 카드. 큰 숫자는 가는 Outfit.
+ * 하늘색: 주요 버튼·선택·진행·완료 / 주황: 대기·주의만 / 코랄: 긴급 정지만.
+ * 변수 이름은 예전 밝은 테마와 같다 (green = 주요 강조색, yellow = 현재 단계).
  */
 .kiosk-theme {
-  --k-ground: #e8edf1;
-  --k-sheet: #ffffff;
-  --k-soft: #eef2f5;
-  --k-ink: #111827;
-  --k-ink2: #374151;
-  --k-muted: #5b6676;
-  --k-rule: #e2e8ee;
-  --k-rule2: #c8d1da;
+  --k-ground: #0b1527;
+  --k-ground-top: #13213a;
+  --k-ground-bottom: #060c18;
+  --k-sheet: rgb(19 32 58 / 0.82);
+  --k-soft: #1a2944;
+  --k-ink: #eef3fb;
+  --k-ink2: #c9d4e6;
+  --k-muted: #8fa0bb;
+  --k-rule: #22324e;
+  --k-rule2: #2e4062;
 
-  --k-green: #0b7a54;
-  --k-green-dark: #075e41;
-  --k-green-soft: #e1f4ec;
-  --k-green-ink: #ffffff;
-  --k-yellow: #f5b400;
-  --k-yellow-soft: #fff1c2;
-  --k-yellow-ink: #111827;
+  --k-green: #8fd6ff;
+  --k-green-dark: #5fb8ea;
+  --k-green-soft: rgb(143 214 255 / 0.12);
+  --k-green-ink: #08101e;
+  --k-yellow: #8fd6ff;
+  --k-yellow-soft: rgb(143 214 255 / 0.14);
+  --k-yellow-ink: #08101e;
 
-  /* 상단 바 (어두운 면) */
-  --k-head: #121b26;
-  --k-head-ink: #f3f6f9;
-  --k-head-muted: #9aa8b8;
-  --k-head-done: #5fd3a5;
+  /* 위 띠: 바탕에 녹아드는 투명 띠 */
+  --k-head: transparent;
+  --k-head-ink: #eef3fb;
+  --k-head-muted: #8fa0bb;
+  --k-head-done: #8fd6ff;
 
-  --k-warn: #b45309;
-  --k-warn-soft: #fdebd8;
-  --k-danger: #d0342c;
-  --k-danger-soft: #fdecea;
+  --k-warn: #f6b26b;
+  --k-warn-soft: rgb(246 178 107 / 0.14);
+  --k-danger: #f2777c;
+  --k-danger-soft: rgb(242 119 124 / 0.14);
+  --k-danger-ink: #1a0809;
+
+  /* 차량 그림 */
+  --k-car-top: #4b6491;
+  --k-car-mid: #22324f;
+  --k-car-bottom: #090f1c;
+  --k-glass: #0b1424;
 
   --k-font: 'Pretendard Variable', Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', system-ui, sans-serif;
-  --k-radius: 14px;
+  --k-num: 'Outfit', 'Pretendard Variable', Pretendard, system-ui, sans-serif;
+  --k-radius: 16px;
   --k-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
 
   font-family: var(--k-font);
   color: var(--k-ink);
   background: var(--k-ground);
+  color-scheme: dark;
   font-variant-numeric: tabular-nums;
   word-break: keep-all;
   overflow-wrap: anywhere;

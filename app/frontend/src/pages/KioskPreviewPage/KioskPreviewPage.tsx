@@ -50,7 +50,7 @@ const SAMPLES: Record<string, { step: number; mode?: 'normal' | 'hold' | 'stop';
     step: 5,
     body: <FuelingPanel stage="disconnecting" isLine robotStep={8} robotStepCount={11} amount={50000} fuelType="휘발유" dispensed={50000} liters={29.41} />,
   },
-  done: { step: 7, body: <DonePanel amount={50000} fuelType="휘발유" robotConfirmed dispensed={50000} liters={29.41} /> },
+  done: { step: 7, body: <DonePanel amount={50000} fuelType="휘발유" robotConfirmed dispensed={50000} liters={26.98} carNum="12가3456" /> },
   'done-unconfirmed': { step: 7, body: <DonePanel amount={50000} fuelType="휘발유" robotConfirmed={false} /> },
   waiting: { step: 1, mode: 'hold', body: <WaitingPanel myLine={2} busyLine={1} position={1} /> },
   fault: { step: 3, mode: 'hold', body: <FaultPanel robotStep={5} message="[MOTION_FAILED] 노즐 넣기 실패" /> },

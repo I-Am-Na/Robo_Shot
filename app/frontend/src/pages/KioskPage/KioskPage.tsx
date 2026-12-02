@@ -23,7 +23,7 @@ import { useServerOffline } from '@/hooks/useServerOffline';
 import { getActiveAlert, raiseAlert } from '@/services/alertService';
 import { getActiveStop, releaseStop, requestStop } from '@/services/robotStopService';
 import { getFuelPrices, unitPriceNote } from '@/services/fuelPriceService';
-import { getLatestRobotAction } from '@/services/robotService';
+import { getLatestRobotAction, getRobotLink } from '@/services/robotService';
 import {
   DONE_MESSAGE,
   EMERGENCY_MESSAGE,
@@ -297,6 +297,15 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
     showToast('결제 시간이 지났습니다. 다시 주문해 주세요.');
   }, [expiredAt, embedded]);
 
+  // ---- 로봇 PC 연결 (머리띠에 '로봇 연결됨' / '로봇 연결 끊김'). 서버가 답하지 않으면 모름 → 숨김 ----
+  const [robotLink, setRobotLink] = useState<'connected' | 'lost' | null>(null);
+  const pollLink = useCallback(() => {
+    getRobotLink()
+      .then((r) => setRobotLink(r.connected ? 'connected' : 'lost'))
+      .catch(() => setRobotLink(null));
+  }, []);
+  usePolling(pollLink, ALERT_POLL_MS);
+
   // ---- 서버 연결: 응답이 OFFLINE_AFTER_MS(5초) 넘게 없으면 띠를 띄운다 (미리보기는 대시보드가 따로 표시) ----
   const server = useServerOffline();
 
@@ -377,6 +386,7 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
           dispensed={dispensed}
           liters={liters}
           priceNote={priceNote}
+          carNum={car?.car_num ?? null}
         />
       );
       break;
@@ -410,7 +420,7 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
       danger={stage === 'emergency'}
       onFirstTouch={firstTouch}
       aside={!embedded && AD_LINES.includes(lineNum) ? <AdPanel /> : undefined}
-      header={<KioskHeader lineNum={lineNum} carNum={car?.car_num} stepper={stage === 'idle' ? null : stepper} />}
+      header={<KioskHeader lineNum={lineNum} carNum={car?.car_num} robotLink={robotLink} stepper={stage === 'idle' ? null : stepper} />}
       footer={
         <KioskFooter
           voiceReady={embedded || voiceReady}
@@ -429,7 +439,7 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
           role="status"
           style={{
             position: 'absolute', left: '50%', bottom: 40, transform: 'translateX(-50%)', padding: '20px 36px',
-            borderRadius: 12, background: 'var(--k-ink)', color: '#fff', fontSize: 26, fontWeight: 600,
+            borderRadius: 12, background: 'var(--k-ink)', color: 'var(--k-ground)', fontSize: 26, fontWeight: 600,
           }}
         >
           {toast}

@@ -1,5 +1,6 @@
 from collections.abc import Callable
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from src.application.alert.dto import RaiseAlertInput
 from src.application.alert.use_cases import raise_alert
@@ -7,7 +8,7 @@ from src.application.robot_action.dto import CreateRobotActionInput, RobotAction
 from src.application.unit_of_work import UnitOfWork
 from src.domain.alert.entities import KIND_FAULT
 from src.domain.car.exceptions import CarNotFoundError
-from src.domain.robot_action.entities import FAILED, RobotAction
+from src.domain.robot_action.entities import FAILED, SUCCEEDED, RobotAction
 from src.domain.robot_action.exceptions import RobotActionNotFoundError
 
 
@@ -109,3 +110,42 @@ class ListRobotActionsUseCase:
 
     async def execute(self, limit: int, car_num: str | None = None) -> list[RobotActionDetail]:
         return [_detail(a) for a in await self._uow.robot_actions.list_recent(limit, car_num)]
+
+
+@dataclass(frozen=True)
+class TodayStats:
+    """대시보드 '오늘 현황'. 성공·실패한 주유만 센다 (진행 중·취소·거절 제외)."""
+
+    count: int  # 끝난 주유 (성공 + 실패)
+    succeeded: int
+    failed: int
+    amount: int  # 실제 주유 금액 합 (실패는 멈출 때까지 넣은 만큼)
+    liters: float
+
+    @property
+    def fail_rate(self) -> float:
+        return round(self.failed / self.count * 100, 1) if self.count else 0.0
+
+
+def summarize(actions: list[RobotAction]) -> TodayStats:
+    done = [a for a in actions if a.status in (SUCCEEDED, FAILED)]
+    return TodayStats(
+        count=len(done),
+        succeeded=sum(a.status == SUCCEEDED for a in done),
+        failed=sum(a.status == FAILED for a in done),
+        amount=sum(a.dispensed_amount or 0 for a in done),
+        liters=round(sum(a.dispensed_liters or 0.0 for a in done), 2),
+    )
+
+
+class GetTodayStatsUseCase:
+    """오늘(서버 시각 0시부터) 로봇 주유 기록 집계."""
+
+    def __init__(self, uow: UnitOfWork, clock: Callable[[], datetime]):
+        self._uow = uow
+        self._clock = clock
+
+    async def execute(self) -> TodayStats:
+        now = self._clock()
+        start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        return summarize(await self._uow.robot_actions.list_created_between(start, start + timedelta(days=1)))

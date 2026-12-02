@@ -151,3 +151,13 @@ export interface RobotLinkResponse extends BaseResponse {
   seconds_since: number | null;
   timeout_seconds: number;
 }
+
+/** 대시보드 '오늘 현황' (GET /robot/stats/today) */
+export interface TodayStatsResponse extends BaseResponse {
+  count: number;
+  succeeded: number;
+  failed: number;
+  amount: number;
+  liters: number;
+  fail_rate: number;
+}

@@ -63,12 +63,23 @@ describe('DonePanel / EmergencyPanel', () => {
     expect(screen.queryByText('출발하셔도 됩니다')).not.toBeInTheDocument();
   });
 
-  it('done with robot report: departure + receipt choice', () => {
-    render(<DonePanel amount={50000} fuelType="휘발유" robotConfirmed />);
+  it('done with robot report: departure + real receipt QR for this car', () => {
+    render(<DonePanel amount={50000} fuelType="휘발유" robotConfirmed dispensed={50000} liters={26.98} carNum="12가3456" />);
     expect(screen.getByText('출발하셔도 됩니다')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '받지 않기' }));
-    expect(screen.getByRole('button', { name: '받지 않기' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText('영수증 없이 마칩니다.')).toBeInTheDocument();
+    expect(screen.getByText('영수증 받기')).toBeInTheDocument();
+    expect(screen.getByTitle('영수증 QR 코드')).toBeInTheDocument();
+  });
+
+  it('builds a receipt link that the receipt page can read back', async () => {
+    const { buildReceiptUrl } = await import('@/services/paymentService');
+    const url = new URL(buildReceiptUrl({ carNum: '12가3456', fuelType: '휘발유', amount: 50000, liters: 26.98, at: 1_800_000_000_000 }));
+    expect(url.pathname).toBe('/receipt');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ car: '12가3456', fuel: '휘발유', amount: '50000', at: '1800000000000', liters: '26.98' });
+  });
+
+  it('no receipt QR without a car number', () => {
+    render(<DonePanel amount={50000} fuelType="휘발유" robotConfirmed />);
+    expect(screen.queryByText('영수증 받기')).not.toBeInTheDocument();
   });
 
   it('emergency without robot response does not say stopped', () => {

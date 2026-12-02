@@ -1,26 +1,34 @@
 /*
  * 디자인 토큰. 색·간격·글자 크기는 여기 값만 사용한다.
- * 키오스크와 같은 미래형 주유소 톤: 짙은 그래파이트 상단 바 · 밝은 회색 바탕 · 흰 카드 · 에메랄드 초록 · 앰버 노랑
+ * 키오스크와 같은 네이비 프리미엄: 짙은 네이비 바탕 · 반투명 네이비 카드 · 하늘색 강조 · 코랄은 위험만.
  */
 :root {
-  --color-bg: #e8edf1;
-  --color-surface: #ffffff;
-  --color-border: #dce3ea;
-  --color-text: #111827;
-  --color-text-muted: #5b6676;
-  --color-primary: #0b7a54;
-  --color-primary-hover: #075e41;
-  --color-accent: #f5b400;
-  --color-head: #121b26;
-  --color-head-text: #f3f6f9;
-  --color-head-muted: #9aa8b8;
-  --color-success: #0b7a54;
-  --color-success-bg: #e1f4ec;
-  --color-warning: #9a4a07;
-  --color-warning-bg: #fdebd8;
-  --color-danger: #d0342c;
-  --color-danger-bg: #fdecea;
-  --color-neutral-bg: #eef2f5;
+  --color-bg: #0b1527;
+  --color-bg-top: #13213a;
+  --color-bg-bottom: #070d19;
+  --color-surface: rgb(19 32 58 / 0.82);
+  --color-surface-2: #13203a;
+  --color-border: #22324e;
+  --color-border-strong: #2e4062;
+  --color-text: #eef3fb;
+  --color-text-muted: #8fa0bb;
+  --color-primary: #8fd6ff;
+  --color-primary-hover: #b5e4ff;
+  --color-on-primary: #08101e;
+  --color-accent: #8fd6ff;
+  --color-head: transparent;
+  --color-head-text: #eef3fb;
+  --color-head-muted: #8fa0bb;
+  --color-success: #8fd6ff;
+  --color-success-bg: rgb(143 214 255 / 0.12);
+  --color-warning: #f6b26b;
+  --color-warning-bg: rgb(246 178 107 / 0.14);
+  --color-danger: #f2777c;
+  --color-danger-bg: rgb(242 119 124 / 0.12);
+  --color-on-danger: #1a0809;
+  --color-neutral-bg: #1a2740;
+
+  --font-num: 'Outfit', 'Pretendard Variable', Pretendard, system-ui, sans-serif;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -34,7 +42,10 @@
   --font-size-lg: 18px;
   --font-size-xl: 24px;
 
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --shadow-sm: 0 1px 2px rgb(17 24 39 / 0.06);
+  --radius-sm: 10px;
+  --radius-md: 18px;
+  --radius-pill: 999px;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.25);
+
+  color-scheme: dark;
 }
