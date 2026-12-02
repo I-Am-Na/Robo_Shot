@@ -1,5 +1,7 @@
 import base64
 import logging
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
@@ -24,6 +26,7 @@ from src.core.dependencies import (
     get_visit_car_use_case,
 )
 from src.domain.car.exceptions import CarNotFoundError, CarNotReadyError
+from src.domain.payment.exceptions import PaymentExpiredError
 from src.presentation.api.v1.schemas import (
     BaseResponse,
     CarItem,
@@ -100,7 +103,12 @@ async def pay(
 ):
     """QR 결제 완료. 성공하면 success=true, 차량은 paid가 되어 로봇 polling(GET /robot/task)에 잡힌다."""
     try:
-        await use_case.execute(car_num, body.fuel_type, body.amount)
+        expires_at = None
+        if body.expires_at is not None:  # epoch ms → 서버 기준 시각(naive, settings.timezone)
+            expires_at = datetime.fromtimestamp(body.expires_at / 1000, ZoneInfo(settings.timezone)).replace(tzinfo=None)
+        await use_case.execute(car_num, body.fuel_type, body.amount, expires_at)
+    except PaymentExpiredError as exc:
+        return JSONResponse(status_code=410, content={"success": False, "message": str(exc)})
     except CarNotFoundError as exc:
         return JSONResponse(status_code=404, content={"success": False, "message": str(exc)})
     except CarNotReadyError as exc:

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { orderFuelType } from '@/services/carService';
-import { buildPaymentUrl } from '@/services/paymentService';
+import { PAYMENT_GRACE_MS, PAYMENT_TIMEOUT_MS, buildPaymentUrl } from '@/services/paymentService';
 import { cancelRecording, NoSpeechError, recordUtterance } from '@/services/recorder';
 import { setServerVoice, speakWithBrowser } from '@/services/speech';
 import { ListenCanceledError, listenOnce, stopListening } from '@/services/speechRecognition';
@@ -46,6 +46,10 @@ interface OrderState {
   transcript: string | null;
   order: ParsedOrder | null;
   paymentUrl: string | null;
+  /** 결제 QR 제한시간 (epoch ms). 지나면 서버도 결제를 거절하고, 화면은 주문 단계로 돌아간다 */
+  paymentExpiresAt: number | null;
+  /** 결제 시간이 지나 주문 단계로 돌아온 시각 (화면 안내용). 다시 주문하면 지워진다 */
+  paymentExpiredAt: number | null;
   error: string | null;
   voiceMode: VoiceMode;
   /** AI 모드의 듣기·읽기 방식 (서버 설정) */
@@ -73,9 +77,18 @@ const initial = {
   transcript: null,
   order: null,
   paymentUrl: null,
+  paymentExpiresAt: null as number | null,
+  paymentExpiredAt: null as number | null,
   error: null,
   agentReply: null,
 };
+
+/** 결제 QR 제한시간 타이머 (QR을 새로 띄우거나 주문·차량이 바뀌면 지운다) */
+let paymentTimer: ReturnType<typeof setTimeout> | null = null;
+function clearPaymentTimer() {
+  if (paymentTimer !== null) clearTimeout(paymentTimer);
+  paymentTimer = null;
+}
 
 /** 에이전트 답 읽기: 서버 음성이 있으면 재생, 없으면 브라우저 음성으로 */
 function speakReply(r: Pick<VoiceReply, 'audio_b64' | 'reply_text'>): Promise<void> {
@@ -111,6 +124,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
 
   restart: () => {
     const { carNum, voiceMode } = get();
+    clearPaymentTimer();
     stopVoice();
     if (voiceMode === 'agent' && carNum) void resetVoiceSession(carNum).catch(() => undefined);
     agentStartedFor = null;
@@ -119,6 +133,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
 
   setCar: (carNum) => {
     if (get().carNum === carNum) return;
+    clearPaymentTimer();
     stopVoice();
     agentStartedFor = null;
     set({ carNum, ...initial });
@@ -174,7 +189,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
           // 유종은 서버가 이미 저장했다 (고객이 '네'로 확정한 시점)
           const order = { fuelType: r.fuel_type, amount: r.amount };
           agentStartedFor = null;
-          set({ phase: 'qr', order, paymentUrl: buildPaymentUrl(carNum, order.fuelType, order.amount) });
+          showQr(carNum, order);
           await speakReply(r);
           return 'qr';
         }
@@ -239,7 +254,32 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     // 다른 차량으로 바뀌었으면 결과를 버린다.
     if (get().carNum !== carNum) return get().phase;
 
-    set({ phase: 'qr', order, paymentUrl: buildPaymentUrl(carNum, order.fuelType, order.amount) });
+    showQr(carNum, order);
     return 'qr';
   },
 }));
+
+/**
+ * 결제 QR을 띄우고 제한시간(PAYMENT_TIMEOUT_MS, 2분)을 건다.
+ * 시간이 지나면 주문 단계로 돌아간다. 서버도 그 뒤 결제를 거절하므로(410) 예전 QR로는 로봇이 움직이지 않는다.
+ * 돌아가는 건 PAYMENT_GRACE_MS 뒤: 마지막 순간 결제가 차량 목록 조회(1.5초)로 화면에 잡힐 시간을 준다.
+ * 결제가 되면 차량이 paid 가 되어 화면이 setCar(null)을 부르므로 타이머가 지워진다.
+ */
+function showQr(carNum: string, order: ParsedOrder) {
+  clearPaymentTimer();
+  const expiresAt = Date.now() + PAYMENT_TIMEOUT_MS;
+  useOrderStore.setState({
+    phase: 'qr',
+    order,
+    paymentExpiresAt: expiresAt,
+    paymentExpiredAt: null,
+    paymentUrl: buildPaymentUrl(carNum, order.fuelType, order.amount, expiresAt),
+  });
+  paymentTimer = setTimeout(() => {
+    paymentTimer = null;
+    const s = useOrderStore.getState();
+    if (s.phase !== 'qr' || s.carNum !== carNum || s.paymentExpiresAt !== expiresAt) return;
+    s.restart();
+    useOrderStore.setState({ paymentExpiredAt: Date.now() });
+  }, PAYMENT_TIMEOUT_MS + PAYMENT_GRACE_MS);
+}

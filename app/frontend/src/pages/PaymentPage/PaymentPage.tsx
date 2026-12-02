@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { formatMmSs, useCountdown } from '@/hooks/useCountdown';
 import { useSearchParams } from 'react-router-dom';
 import { Badge, Button, Text } from '@/components/atoms';
 import { InfoRow } from '@/components/molecules';
@@ -19,13 +20,17 @@ export function PaymentPage() {
   const fuel = params.get('fuel') as FuelType | null;
   const amount = Number(params.get('amount'));
   const valid = Boolean(car && fuel && FUEL_TYPES.includes(fuel) && amount > 0);
+  // 키오스크가 정한 결제 제한시간 (없으면 예전 QR: 제한 없음)
+  const exp = Number(params.get('exp')) || null;
+  const left = useCountdown(exp, 1000);
+  const expired = left === 0;
 
   const submit = async () => {
-    if (!valid) return;
+    if (!valid || expired) return;
     setState('paying');
     setError(null);
     try {
-      const ok = await pay(car!, fuel!, amount);
+      const ok = await pay(car!, fuel!, amount, exp);
       setState(ok ? 'paid' : 'error');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -53,6 +58,12 @@ export function PaymentPage() {
               <InfoRow label="금액" value={formatWon(amount)} />
             </div>
 
+            {state !== 'paid' && left !== null && (
+              <Text size="sm" muted={!expired}>
+                {expired ? '결제 시간이 지났습니다. 키오스크에서 다시 주문해 주세요.' : `${formatMmSs(left)} 안에 결제해 주세요`}
+              </Text>
+            )}
+
             {state === 'paid' ? (
               <div className={styles.done} role="status">
                 <Text bold>결제가 완료되었습니다</Text>
@@ -65,7 +76,7 @@ export function PaymentPage() {
                     <Text size="sm">결제에 실패했습니다: {error ?? '알 수 없는 오류'}</Text>
                   </div>
                 )}
-                <Button onClick={submit} disabled={state === 'paying'}>
+                <Button onClick={submit} disabled={state === 'paying' || expired}>
                   {state === 'paying' ? '결제 중…' : `${formatWon(amount)} 결제하기`}
                 </Button>
               </>

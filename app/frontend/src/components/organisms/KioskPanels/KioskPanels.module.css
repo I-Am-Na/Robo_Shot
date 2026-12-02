@@ -458,3 +458,49 @@
   .capTitle { animation: none; }
   .seg, .fillBar > span { transition: none; }
 }
+
+/* 결제 제한시간: "1:42 안에 결제해 주세요" + 줄어드는 막대 */
+.payTimer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin-top: 24px;
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--k-ink2);
+}
+
+.payTimerNum {
+  font-size: 44px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--k-ink);
+}
+
+.payTimerBar {
+  flex-basis: 100%;
+  height: 10px;
+  margin-top: 8px;
+  border-radius: 5px;
+  background: var(--k-rule);
+  overflow: hidden;
+}
+
+.payTimerBar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--k-green);
+  transition: width 250ms linear;
+}
+
+/* 30초 이하: 경고색 */
+.payTimerUrgent,
+.payTimerUrgent .payTimerNum {
+  color: var(--k-warn);
+}
+
+.payTimerUrgent .payTimerBar > span {
+  background: var(--k-warn);
+}

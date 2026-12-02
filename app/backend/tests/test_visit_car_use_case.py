@@ -618,3 +618,29 @@ async def test_robot_task_includes_mock_unit_price_for_fuel_type():
     task = await GetRobotTaskUseCase(s.uow, unit_prices={FuelType.DIESEL: 1600.0}).execute()
     assert (task.start, task.amount, task.unit_price) == (True, 40000, 1600.0)
     assert (await _robot_uc(s).execute()).unit_price is None  # 단가 설정이 없으면 비움 (로봇 기본값 사용)
+
+
+# --- 결제 QR 제한시간 ---
+
+@pytest.mark.asyncio
+async def test_pay_before_qr_expiry_succeeds():
+    s = Station()
+    await s.visit("11가1111")
+    expires = s.clock() + timedelta(minutes=2)
+    s.clock.tick(119)
+    await _pay_uc(s).execute("11가1111", FuelType.GASOLINE, 50000, expires_at=expires)
+    assert s.status("11가1111") == "paid"
+
+
+@pytest.mark.asyncio
+async def test_pay_after_qr_expiry_is_rejected_and_car_stays_ready():
+    from src.domain.payment.exceptions import PaymentExpiredError
+
+    s = Station()
+    await s.visit("11가1111")
+    expires = s.clock() + timedelta(minutes=2)
+    s.clock.tick(121)  # 키오스크는 이미 주문 화면으로 돌아감
+    with pytest.raises(PaymentExpiredError):
+        await _pay_uc(s).execute("11가1111", FuelType.GASOLINE, 50000, expires_at=expires)
+    assert s.status("11가1111") == "ready"
+    assert (await _robot_uc(s).execute()).start is False  # 로봇도 움직이지 않음

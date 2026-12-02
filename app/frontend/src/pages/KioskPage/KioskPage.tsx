@@ -288,6 +288,15 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
         ? { tone: 'ok' as const, text: '관리자가 확인했습니다. 곧 도착합니다.' }
         : null;
 
+  // ---- 결제 시간 초과: 스토어가 주문 단계로 되돌린 뒤 한 번 안내 (주문 안내 음성은 단계 변경이 맡는다) ----
+  const expiredAt = order.paymentExpiredAt;
+  const shownExpiry = useRef<number | null>(null);
+  useEffect(() => {
+    if (embedded || expiredAt === null || shownExpiry.current === expiredAt) return;
+    shownExpiry.current = expiredAt;
+    showToast('결제 시간이 지났습니다. 다시 주문해 주세요.');
+  }, [expiredAt, embedded]);
+
   // ---- 서버 연결: 응답이 OFFLINE_AFTER_MS(5초) 넘게 없으면 띠를 띄운다 (미리보기는 대시보드가 따로 표시) ----
   const server = useServerOffline();
 
@@ -336,6 +345,7 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
           lineNum={lineNum}
           order={order.order}
           paymentUrl={order.paymentUrl}
+          expiresAt={order.paymentExpiresAt}
           onChangeOrder={() => useOrderStore.getState().restart()}
           showDevLink={DEV}
         />

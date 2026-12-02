@@ -78,6 +78,9 @@ class BaseResponse(BaseModel):
 class PayRequest(BaseModel):
     fuel_type: FuelType = Field(..., description="휘발유 | 경유")
     amount: int = Field(..., gt=0, le=10_000_000, description="결제 금액(원)")
+    expires_at: int | None = Field(
+        None, gt=0, description="결제 QR 제한시간 (epoch ms, 키오스크가 정함). 지나면 410. 없으면 검사하지 않음"
+    )
 
 
 class RobotLinkResponse(BaseModel):
