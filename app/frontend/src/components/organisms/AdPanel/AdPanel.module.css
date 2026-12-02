@@ -22,6 +22,127 @@
   border-radius: 16px;
   background: var(--k-sheet);
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 1px 2px rgb(17 24 39 / 0.06);
+}
+
+.content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  animation: adSlotFadeIn 420ms var(--k-ease) both;
+}
+
+.media {
+  flex: none;
+  width: 100%;
+  height: 490px;
+  background: var(--k-soft);
+  border-bottom: 1px solid var(--k-rule);
+  overflow: hidden;
+}
+
+.mediaEl {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.info {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+  padding: 36px 44px;
+  box-sizing: border-box;
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 22px;
+  color: var(--k-muted);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: var(--k-green-soft);
+  color: var(--k-green-dark);
+  font-weight: 700;
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+.category {
+  font-weight: 600;
+  color: var(--k-ink2);
+}
+
+.context {
+  margin-left: auto;
+  font-size: 21px;
+  color: var(--k-muted);
+}
+
+.headRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.name {
+  margin: 0;
+  font-size: 46px;
+  font-weight: 700;
+  line-height: 1.22;
+  color: var(--k-ink);
+  word-break: keep-all;
+}
+
+.price {
+  flex: none;
+  font-size: 40px;
+  font-weight: 700;
+  color: var(--k-green);
+}
+
+.message {
+  margin: 0;
+  font-size: 28px;
+  line-height: 1.5;
+  color: var(--k-ink2);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+@keyframes adSlotFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content {
+    animation: none;
+  }
 }
 
 /* 왼쪽 아래 버튼 줄 높이 */

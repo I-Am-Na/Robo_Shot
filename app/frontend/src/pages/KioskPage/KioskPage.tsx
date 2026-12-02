@@ -168,14 +168,20 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
     if (!actionCar) setAction(null);
   }, [actionCar]);
 
-  // 맞춤 광고 추천: 대기·주유 단계에서만 현재 차량(없으면 라인) 기준 추천 결과를 조회한다
+  // 맞춤 광고 추천: 오른쪽 광고 영역(AdPanel)이 붙은 고객 화면에서 현재 차량 기준 추천 결과를 조회한다
+  const showAdPanel = !embedded && AD_LINES.includes(lineNum);
   const adTargetCar =
-    car && (stage === 'waiting' || stage === 'connecting' || stage === 'fueling' || stage === 'disconnecting')
+    showAdPanel &&
+    car &&
+    (stage === 'order' ||
+      stage === 'payment' ||
+      stage === 'waiting' ||
+      stage === 'connecting' ||
+      stage === 'fueling' ||
+      stage === 'disconnecting')
       ? car.car_num
       : null;
   const [adRecommendation, setAdRecommendation] = useState<AdRecommendation | null>(null);
-  const adRecRef = useRef<AdRecommendation | null>(null);
-  adRecRef.current = adRecommendation;
   const adSeq = useRef(0);
 
   useEffect(() => {
@@ -185,14 +191,6 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
 
   const pollAd = useCallback(() => {
     if (!adTargetCar) return;
-    const current = adRecRef.current;
-    if (
-      current &&
-      (current.car_num === adTargetCar || current.car_num === null) &&
-      (current.status === 'completed' || current.status === 'fallback' || current.status === 'failed')
-    ) {
-      return;
-    }
     const seq = ++adSeq.current;
     void (async () => {
       try {
@@ -204,7 +202,18 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
           }
         }
         if (seq !== adSeq.current) return;
-        setAdRecommendation(rec);
+        setAdRecommendation((prev) => {
+          if (
+            prev &&
+            rec &&
+            prev.session_id === rec.session_id &&
+            prev.status === rec.status &&
+            prev.updated_at === rec.updated_at
+          ) {
+            return prev;
+          }
+          return rec;
+        });
       } catch {
         // 광고 조회 실패가 주유 키오스크 동작을 방해하지 않는다
       }
@@ -421,7 +430,6 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
           dispensed={dispensed}
           liters={liters}
           priceNote={priceNote}
-          adRecommendation={adRecommendation}
         />
       );
       break;
@@ -439,14 +447,7 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
       );
       break;
     case 'waiting':
-      body = (
-        <WaitingPanel
-          myLine={lineNum}
-          busyLine={busyLine}
-          position={car ? queuePosition(cars, car) : 1}
-          adRecommendation={adRecommendation}
-        />
-      );
+      body = <WaitingPanel myLine={lineNum} busyLine={busyLine} position={car ? queuePosition(cars, car) : 1} />;
       break;
     case 'fault':
       body = <FaultPanel robotStep={result.robotStep} message={action?.message ?? null} />;
@@ -474,7 +475,7 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
       stageKey={STAGE_KEY[stage] ?? stage}
       danger={stage === 'emergency'}
       onFirstTouch={firstTouch}
-      aside={!embedded && AD_LINES.includes(lineNum) ? <AdPanel /> : undefined}
+      aside={showAdPanel ? <AdPanel recommendation={adRecommendation} /> : undefined}
       header={<KioskHeader lineNum={lineNum} carNum={car?.car_num} robotLink={robotLink} stepper={stage === 'idle' ? null : stepper} />}
       footer={
         <KioskFooter

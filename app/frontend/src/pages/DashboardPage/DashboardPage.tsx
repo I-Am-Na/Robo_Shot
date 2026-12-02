@@ -249,7 +249,7 @@ export function DashboardPage() {
 
       {DEV_TOOLS && (
         <CarEntrySimulator
-          onEnter={({ carNum, lineNum, isLine }) => enter(carNum, lineNum, isLine)}
+          onEnter={({ carNum, lineNum, isLine, snapshotB64 }) => enter(carNum, lineNum, isLine, snapshotB64)}
           disabled={entering}
           result={lastAction}
         />

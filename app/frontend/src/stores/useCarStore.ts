@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { triggerAdRecommendation } from '@/services/adService';
 import { completeFueling, leaveCar, listCars, visitCar } from '@/services/carService';
 import { resetData, type ResetScope } from '@/services/devService';
 import type { CarItem, LineNum } from '@/types/api';
@@ -24,7 +25,7 @@ interface CarState {
   reset: (scope: ResetScope) => Promise<void>;
   complete: (carNum: string) => Promise<void>;
   leave: (carNum: string) => Promise<void>;
-  enter: (carNum: string, lineNum: LineNum, isLine: boolean) => Promise<void>;
+  enter: (carNum: string, lineNum: LineNum, isLine: boolean, snapshotB64?: string | null) => Promise<void>;
 }
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -102,10 +103,13 @@ export const useCarStore = create<CarState>((set, get) => ({
       await get().fetchCars();
     }
   },
-  enter: async (carNum, lineNum, isLine) => {
+  enter: async (carNum, lineNum, isLine, snapshotB64 = null) => {
     set({ entering: true });
     try {
-      const res = await visitCar(carNum, lineNum, isLine);
+      const res = await visitCar(carNum, lineNum, isLine, snapshotB64);
+      if (isLine && !snapshotB64 && (res.status === 'ready' || res.status === 'waiting')) {
+        void triggerAdRecommendation({ sessionId: carNum, carNum, lineNum }).catch(() => undefined);
+      }
       set({ lastAction: `${carNum} (${lineNum}번 라인) → ${res.message}, 상태: ${res.status ?? '-'}` });
     } catch (e) {
       set({ error: errorMessage(e), lastAction: `${carNum} 진입 실패: ${errorMessage(e)}` });

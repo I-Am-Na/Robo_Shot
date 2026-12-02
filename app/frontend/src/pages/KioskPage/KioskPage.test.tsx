@@ -95,10 +95,22 @@ it('moves through idle → order → payment → robot steps → done for its ow
 
 it('waiting car on this line sees queue screen', async () => {
   cars = [car({ status: 'paid', line_num: 1, car_num: '11가1111' }), car({ status: 'waiting' })];
+  render(
+    <MemoryRouter initialEntries={['/kiosk/2']}>
+      <Routes><Route path="/kiosk/:line" element={<KioskPage />} /></Routes>
+    </MemoryRouter>,
+  );
+  await tick();
+  expect(screen.getByText('앞 차량 주유가 끝나면 바로 시작합니다')).toBeInTheDocument();
+  expect(screen.getByText('1번 라인 차량을 주유하고 있습니다')).toBeInTheDocument();
+});
+
+it('shows the recommended ad inside the right-side AdPanel on line 1', async () => {
+  cars = [car({ status: 'paid', line_num: 1, car_num: '12가3456' })];
   adRec = {
     session_id: '12가3456',
     car_num: '12가3456',
-    line_num: 2,
+    line_num: 1,
     status: 'completed',
     context: null,
     analysis: null,
@@ -109,7 +121,7 @@ it('waiting car on this line sees queue screen', async () => {
         product_name: '아이스 아메리카노',
         category: '음료',
         price: 3000,
-        image_url: '/static/ads/iced-coffee.jpg',
+        image_url: '/static/ads/images/ad_004_hot_coffee.jpg',
         video_url: '',
         ad_copy_hint: '시원한 커피',
         fallback_tts_template: '',
@@ -118,22 +130,24 @@ it('waiting car on this line sees queue screen', async () => {
       distance: 0.1,
     },
     candidates: [],
-    tts_message: '대기하시는 동안 시원한 아이스 아메리카노 한 잔 어떠세요?',
+    tts_message: '주유하시는 동안 시원한 아이스 아메리카노 한 잔 어떠세요?',
     used_fallback_tts: false,
     error: null,
     created_at: now(),
     updated_at: now(),
   };
   render(
-    <MemoryRouter initialEntries={['/kiosk/2']}>
+    <MemoryRouter initialEntries={['/kiosk/1']}>
       <Routes><Route path="/kiosk/:line" element={<KioskPage />} /></Routes>
     </MemoryRouter>,
   );
   await tick();
-  expect(screen.getByText('앞 차량 주유가 끝나면 바로 시작합니다')).toBeInTheDocument();
-  expect(screen.getByText('1번 라인 차량을 주유하고 있습니다')).toBeInTheDocument();
+  expect(screen.getByRole('complementary', { name: '광고 영역' })).toBeInTheDocument();
   expect(await screen.findByText('아이스 아메리카노')).toBeInTheDocument();
-  expect(screen.getByRole('img', { name: '아이스 아메리카노' })).toHaveAttribute('src', '/static/ads/iced-coffee.jpg');
+  expect(screen.getByRole('img', { name: '아이스 아메리카노' })).toHaveAttribute(
+    'src',
+    '/static/ads/images/ad_004_hot_coffee.jpg',
+  );
 });
 
 it('shows the offline banner when the server stops answering, only in the real window', async () => {

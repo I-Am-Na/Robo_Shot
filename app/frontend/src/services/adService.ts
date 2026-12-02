@@ -48,3 +48,38 @@ export async function getAdRecommendationByLine(lineNum: LineNum): Promise<AdRec
     throw err;
   }
 }
+
+/** 수동 광고 추천 백그라운드 트리거 (개발/시뮬레이터용) */
+export async function triggerAdRecommendation(params: {
+  sessionId: string;
+  carNum: string;
+  lineNum: LineNum;
+}): Promise<AdRecommendation | null> {
+  const res = await request<AdRecommendationResponse>('/ads/recommendations/trigger', {
+    method: 'POST',
+    body: JSON.stringify({
+      session_id: params.sessionId,
+      car_num: params.carNum,
+      line_num: params.lineNum,
+    }),
+  });
+  return res.recommendation ?? null;
+}
+
+/** 시연용 시간·날씨 Override 설정 */
+export async function setAdContextOverride(override: {
+  time_slot?: string;
+  weather_label?: string;
+  temperature_c?: number;
+  is_weekend?: boolean;
+}): Promise<void> {
+  await request('/ads/context/override', {
+    method: 'PUT',
+    body: JSON.stringify(override),
+  });
+}
+
+/** 시연용 시간·날씨 Override 해제 (실시간 모드 복귀) */
+export async function clearAdContextOverride(): Promise<void> {
+  await request('/ads/context/override', { method: 'DELETE' });
+}
