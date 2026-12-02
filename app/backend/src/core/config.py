@@ -45,6 +45,27 @@ class Settings(BaseSettings):
     voice_tts_instructions: str = "주유소 안내 방송처럼 차분하고 또렷한 한국어로, 조금 천천히 말하세요."
     agent_model: str = "gpt-4o"
 
+    # 상황 인식 맞춤형 광고 추천 (Open-Meteo + multilingual-e5-small + ChromaDB + gpt-4o)
+    openai_model: str = Field(
+        default="gpt-4o",
+        validation_alias=AliasChoices("OPENAI_MODEL", "AGENT_MODEL"),
+    )
+    ad_enabled: bool = True
+    ad_preload_embedder: bool = True
+    ad_embedding_model: str = "intfloat/multilingual-e5-small"
+    ad_chroma_dir: str = str(_BACKEND_DIR / "data" / "chroma_ads")
+    ad_chroma_collection: str = "robo_shot_ads"
+    ad_weather_latitude: float = 37.5665
+    ad_weather_longitude: float = 126.9780
+    ad_weather_cache_ttl_seconds: int = 3600
+    ad_weather_timeout_seconds: float = 2.5
+    ad_weather_default_temp_c: float = 20.0
+    ad_weather_default_label: str = "맑음"
+    ad_analysis_timeout_seconds: float = 10.0
+    ad_tts_timeout_seconds: float = 4.0
+    ad_image_max_width: int = 640
+    ad_static_dir: str = str(_BACKEND_DIR / "static")
+
     @property
     def voice_ready(self) -> bool:
         return self.voice_enabled and bool(self.openai_api_key)

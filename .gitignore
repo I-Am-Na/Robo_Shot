@@ -21,3 +21,4 @@ app/robot/build/
 app/robot/install/
 app/robot/log/
 *.log
+app/backend/data/

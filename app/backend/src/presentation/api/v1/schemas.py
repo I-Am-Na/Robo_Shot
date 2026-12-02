@@ -3,6 +3,13 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from src.domain.ad.value_objects import (
+    AdItem,
+    AdRecommendation,
+    ContextOverride,
+    EnvironmentContext,
+    MatchedAd,
+)
 from src.domain.car.value_objects import FuelType
 
 
@@ -12,6 +19,15 @@ class CarVisitRequest(BaseModel):
     line_num: Literal[1, 2]
     fuel_type: FuelType | None = Field(
         default=None, description="휘발유 또는 경유. 생략하면 저장된 값을 유지한다."
+    )
+    snapshot_b64: str | None = Field(
+        default=None,
+        max_length=10_000_000,
+        description="선택: 관제 캠 스냅샷(base64). 전달 시 정차 확정 후 백그라운드 맞춤 광고 분석을 비차단으로 트리거한다.",
+    )
+    car_bbox: tuple[int, int, int, int] | None = Field(
+        default=None,
+        description="선택: 전체 관제 프레임 내 대상 차량의 픽셀 바운딩 박스 [x1, y1, x2, y2]. 전달 시 해당 차량만 크롭해 분석한다.",
     )
 
 
@@ -238,3 +254,61 @@ class RobotStopResponse(BaseModel):
     success: bool
     message: str
     stop: RobotStopItem | None = None
+
+
+# ---- 상황 인식 맞춤형 광고 추천 ----
+
+AdItemSchema = AdItem
+
+
+class AdCatalogUpsertRequest(BaseModel):
+    items: list[AdItem] = Field(..., min_length=1, description="ChromaDB에 upsert할 광고 데이터 목록")
+
+
+class AdCatalogUpsertResponse(BaseModel):
+    success: bool
+    message: str
+    upserted_count: int = 0
+    total_count: int = 0
+
+
+class AdCatalogListResponse(BaseModel):
+    success: bool
+    message: str
+    total_count: int = 0
+    items: list[AdItem] = []
+
+
+class AdSearchResponse(BaseModel):
+    success: bool
+    message: str
+    query: str
+    matches: list[MatchedAd] = []
+
+
+class AdContextOverrideRequest(ContextOverride):
+    pass
+
+
+class AdContextResponse(BaseModel):
+    success: bool
+    message: str
+    context: EnvironmentContext
+
+
+class AdTriggerRequest(BaseModel):
+    session_id: str = Field(..., min_length=1, max_length=100, description="추천 세션 ID (예: 차량번호 또는 방문 세션)")
+    car_num: str | None = Field(default=None, max_length=20, description="차량 번호")
+    line_num: Literal[1, 2] | None = Field(default=None, description="광고를 표시할 주유 라인 번호 (1: 카메라 가까운 앞라인, 2: 카메라 먼 뒷라인)")
+    image_b64: str | None = Field(default=None, max_length=10_000_000, description="관제 캠 스냅샷(base64)")
+    car_bbox: tuple[int, int, int, int] | None = Field(
+        default=None,
+        description="선택: 전체 프레임 내 대상 차량 바운딩 박스 [x1, y1, x2, y2]",
+    )
+    top_k: int = Field(default=1, ge=1, le=10, description="벡터 검색 상위 K건")
+
+
+class AdRecommendationResponse(BaseModel):
+    success: bool
+    message: str
+    recommendation: AdRecommendation | None = None
