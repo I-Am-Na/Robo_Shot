@@ -7,8 +7,8 @@ Depth 는 학습에 쓰지 않고, 검출 뒤 **박스 위치를 카메라 기�
 
 | 파일 | 내용 |
 |---|---|
-| `models/wrist_yolo11s_v7.pt` | 주유 부품 검출 (YOLO11s detect, 13개 클래스, 입력 960px, 19MB) — v5 + 로봇 손목 카메라 근접 장면 추가 학습 |
-| `models/cap_handle_obb_v1.pt` | 캡 손잡이 바 회전 박스 (YOLO11s-obb, 1개 클래스 `cap_handle`, 입력 960px, 20MB) — 위치·각도·폭 |
+| `models/wrist_yolo11s_v8.pt` | 주유 부품 검출 (YOLO11s detect, 13개 클래스, 입력 960px, 19MB) — v5 + 로봇 근접 장면 + 가로로 돌아간 캡 장면 추가 학습 |
+| `models/cap_handle_obb_v2.pt` | 캡 손잡이 바 회전 박스 (YOLO11s-obb, 1개 클래스 `cap_handle`, 입력 960px, 20MB) — 위치·각도·폭. v1 + 지느러미형 손잡이 캡 추가 학습 |
 
 두 모델은 **따로** 씁니다 (합친 모델 아님). 캡 손잡이 모델은 캡을 잡는 단계에서만 돌리면 됩니다.
 
@@ -37,7 +37,7 @@ Depth 는 학습에 쓰지 않고, 검출 뒤 **박스 위치를 카메라 기�
 ## 사용 방법
 
 1. **D435i 설정**: 컬러·Depth 모두 1280×720, 30fps. Depth 를 컬러에 정렬(`rs.align(rs.stream.color)`).
-2. **검출**: `YOLO("models/wrist_yolo11s_v7.pt").predict(color, imgsz=960, conf=0.4)`
+2. **검출**: `YOLO("models/wrist_yolo11s_v8.pt").predict(color, imgsz=960, conf=0.4)`
 3. **박스 중심** `(u, v) = ((x1+x2)/2, (y1+y2)/2)` (px)
 4. **거리 z(mm)**: 박스 **가운데 30% 영역**의 Depth 중앙값. 한 점만 쓰면 금속 반사로 생긴 구멍(0)·튀는 값에 걸립니다.
    50mm 미만·3000mm 초과 값은 버리고, 남은 값이 5개 미만이면 "깊이 없음" → 다시 측정.
@@ -47,7 +47,7 @@ Depth 는 학습에 쓰지 않고, 검출 뒤 **박스 위치를 카메라 기�
 import numpy as np, pyrealsense2 as rs
 from ultralytics import YOLO
 
-model = YOLO("models/wrist_yolo11s_v7.pt")
+model = YOLO("models/wrist_yolo11s_v8.pt")
 pipe, cfg = rs.pipeline(), rs.config()
 cfg.enable_stream(rs.stream.color, 1280, 720, rs.format.bgr8, 30)
 cfg.enable_stream(rs.stream.depth, 1280, 720, rs.format.z16, 30)
@@ -76,8 +76,8 @@ for (x1, y1, x2, y2), c in zip(r.boxes.xyxy.tolist(), r.boxes.cls.int().tolist()
 
 캡 가운데를 가로지르는 손잡이 바를 회전 박스(OBB)로 찾습니다.
 
-1. `wrist_yolo11s_v7.pt` 로 캡 박스(fuel_cap_attached / detached / on_holder)를 찾습니다.
-2. `cap_handle_obb_v1.pt` 로 바를 찾고, **중심이 캡 박스 안에 있는 바만** 씁니다 (다른 곳 오탐 제거).
+1. `wrist_yolo11s_v8.pt` 로 캡 박스(fuel_cap_attached / detached / on_holder)를 찾습니다.
+2. `cap_handle_obb_v2.pt` 로 바를 찾고, **중심이 캡 박스 안에 있는 바만** 씁니다 (다른 곳 오탐 제거).
 3. 회전 박스에서: **중심 = 잡는 위치**, **긴 변 방향 = 바 방향**, **짧은 변 = 바 폭(그리퍼 벌림 기준)**.
    그리퍼 손가락은 바에 **수직**으로 닫히면 됩니다 (회전각 = 바 방향 + 90°, 영상 기준 → 로봇 기준 변환은 Hand-Eye 필요).
 4. 멈춘 뒤 5프레임 중앙값 사용 권장 (아래 "여러 프레임").
@@ -85,7 +85,7 @@ for (x1, y1, x2, y2), c in zip(r.boxes.xyxy.tolist(), r.boxes.cls.int().tolist()
 ```python
 import cv2, numpy as np
 from ultralytics import YOLO
-obb = YOLO("models/cap_handle_obb_v1.pt")
+obb = YOLO("models/cap_handle_obb_v2.pt")
 r = obb.predict(color, imgsz=960, conf=0.25, verbose=False)[0]
 for q in r.obb.xyxyxyxy.cpu().numpy():              # 네 꼭짓점 (px)
     (cx, cy), (w, h), a = cv2.minAreaRect(q.astype(np.float32))
@@ -105,7 +105,7 @@ for q in r.obb.xyxyxyxy.cpu().numpy():              # 네 꼭짓점 (px)
 
 ## 주유구 입구 원 (돌리기·꽂기 정렬)
 
-추가 학습 없이 v7 박스 + SAM 마스크 + 타원 맞춤으로 입구 원을 땁니다. SAM 은 Meta 공개 모델(`sam2.1_t.pt`, 78MB)로,
+추가 학습 없이 v8 박스 + SAM 마스크 + 타원 맞춤으로 입구 원을 땁니다. SAM 은 Meta 공개 모델(`sam2.1_t.pt`, 78MB)로,
 `ultralytics` 가 처음 실행할 때 자동으로 내려받습니다 (오프라인 PC 면 파일을 따로 복사).
 
 - **중심** = 돌릴 축 위치 (Depth 로 3D 변환은 "사용 방법" 4~5 와 같음)
@@ -116,7 +116,7 @@ for q in r.obb.xyxyxyxy.cpu().numpy():              # 네 꼭짓점 (px)
 ```python
 import cv2, numpy as np
 from ultralytics import YOLO, SAM
-det, sam = YOLO("models/wrist_yolo11s_v7.pt"), SAM("sam2.1_t.pt")
+det, sam = YOLO("models/wrist_yolo11s_v8.pt"), SAM("sam2.1_t.pt")
 r = det.predict(color, imgsz=960, conf=0.4, verbose=False)[0]
 for b, c in zip(r.boxes.xyxy.tolist(), r.boxes.cls.int().tolist()):
     if det.names[c] != "fuel_inlet":
@@ -134,8 +134,8 @@ for b, c in zip(r.boxes.xyxy.tolist(), r.boxes.cls.int().tolist()):
 
 | 단계 | 켜는 모델 |
 |---|---|
-| 항상 (부품 찾기·위치) | `wrist_yolo11s_v7.pt` |
-| 캡을 잡을 때 | + `cap_handle_obb_v1.pt` (손잡이 바 방향·중심·폭) |
+| 항상 (부품 찾기·위치) | `wrist_yolo11s_v8.pt` |
+| 캡을 잡을 때 | + `cap_handle_obb_v2.pt` (손잡이 바 방향·중심·폭) |
 | 주유구 입구에 맞춰 돌리거나 꽂을 때 | + SAM (`sam2.1_t.pt`, 입구 원) |
 
 세 모델을 한꺼번에 계속 돌릴 필요는 없고, 단계에 맞춰 멈춘 뒤 필요한 것만 추가로 부르면 됩니다.
@@ -152,6 +152,28 @@ RealSense 컬러 카메라 광학 좌표계: **X 오른쪽+, Y 아래+, Z 앞+**
 - 근거: 녹화 영상의 카메라가 멈춘 구간 353개에서 2D 중심 흔들림은 원래 1px 안팎이고 5프레임 중앙값으로 약 20~30% 줄어요
   (door_push_point 0.42 → 0.28px, nozzle_grip 1.08 → 0.85px). 주된 효과는 가끔 놓치거나 잘못 잡는 프레임을 거르는 것과,
   금속 반사로 잘 튀는 Depth(z) 안정입니다.
+
+## v8 · OBB v2 (가로 캡 장면 보강)
+
+로봇 그리퍼를 돌린 상태(화면이 90° 가까이 누움)에서 위로 내려다본 캡 장면을 v7 이 전혀 못 잡고(mAP50 0.08),
+캡 손잡이 OBB 도 새 캡(원통 위 지느러미형 손잡이)을 거의 못 찾아서(9장 중 1~2장) 추가 학습.
+
+- **v8**: v7 에서 이어서 20에폭 (가로 캡 영상 106장 추가, 회전 증강 ±30°)
+
+| 평가 | v7 | v8 |
+|---|---|---|
+| 가로 캡 테스트 17장 · mAP50 | 0.076 | **0.997** (꽂힌 캡 0.99 / 열린 커버 1.00 / 클립 1.00) |
+| 근접 장면 테스트 8장 · mAP50-95 | 0.918 | 0.919 |
+| 기존 검증 434장 · mAP50 / mAP50-95 | 0.994 / 0.898 | 0.994 / 0.876 (박스 경계 정밀도 소폭 하락, 회전 증강 영향 추정) |
+
+- **OBB v2**: OBB v1 에서 이어서 40에폭 (새 캡 손잡이 60장 추가)
+
+| 평가 | OBB v1 | OBB v2 |
+|---|---|---|
+| 새 캡 테스트 9장 · 찾은 바 / 각도 오차 평균(중앙값) | 2/9 / — | **9/9 / 2.7° (1.6°)** |
+| 기존 캡 검증 46장 · 찾은 바 / 각도 오차 평균 | 42/43 / 1.5° | 42/43 / 1.3° |
+
+새 장면 사진이 적어(9~17장) 수치는 참고용.
 
 ## v7 (로봇 근접 장면 보강)
 
