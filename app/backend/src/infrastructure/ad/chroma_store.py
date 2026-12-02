@@ -53,7 +53,10 @@ class ChromaAdStore:
 
         ids = [ad.id for ad in validated]
         documents = [ad.search_document for ad in validated]
-        embeddings = self._embedder.embed_passages(documents)
+        try:
+            embeddings = self._embedder.embed_passages(documents)
+        except Exception as exc:  # noqa: BLE001
+            raise AdStoreError(f"문서 임베딩 실패: {exc}") from exc
         metadatas = [ad.to_chroma_metadata() for ad in validated]
 
         try:
@@ -73,12 +76,18 @@ class ChromaAdStore:
             return []
 
         collection = self._ensure_collection()
-        total = int(collection.count())
+        try:
+            total = int(collection.count())
+        except Exception as exc:  # noqa: BLE001
+            raise AdStoreError(f"ChromaDB 건수 조회 실패: {exc}") from exc
         if total == 0:
             return []
 
         n_results = min(top_k, total)
-        query_embedding = self._embedder.embed_query(query)
+        try:
+            query_embedding = self._embedder.embed_query(query)
+        except Exception as exc:  # noqa: BLE001
+            raise AdStoreError(f"쿼리 임베딩 실패: {exc}") from exc
 
         try:
             raw = collection.query(
@@ -114,7 +123,10 @@ class ChromaAdStore:
     def list_ads(self) -> list[AdItem]:
         """컬렉션에 저장된 모든 광고 항목을 조회한다."""
         collection = self._ensure_collection()
-        raw = collection.get(include=["documents", "metadatas"])
+        try:
+            raw = collection.get(include=["documents", "metadatas"])
+        except Exception as exc:  # noqa: BLE001
+            raise AdStoreError(f"ChromaDB 목록 조회 실패: {exc}") from exc
         ids = raw.get("ids") or []
         docs = raw.get("documents") or []
         metas = raw.get("metadatas") or []
@@ -129,4 +141,7 @@ class ChromaAdStore:
     def count(self) -> int:
         """저장된 광고 건수를 반환한다."""
         collection = self._ensure_collection()
-        return int(collection.count())
+        try:
+            return int(collection.count())
+        except Exception as exc:  # noqa: BLE001
+            raise AdStoreError(f"ChromaDB 건수 조회 실패: {exc}") from exc

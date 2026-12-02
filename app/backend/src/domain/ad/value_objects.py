@@ -58,7 +58,26 @@ class AdItem(BaseModel):
     def _none_to_zero_price(cls, value: Any) -> int:
         if value is None or value == "":
             return 0
-        return int(value)
+        if isinstance(value, bool):
+            raise ValueError("price는 0 이상의 정수여야 합니다.")
+        if isinstance(value, float):
+            raise ValueError("price에는 소수를 사용할 수 없습니다.")
+        if isinstance(value, str):
+            stripped = value.strip()
+            if not stripped:
+                return 0
+            try:
+                parsed = int(stripped)
+            except ValueError as exc:
+                raise ValueError("price는 0 이상의 정수여야 합니다.") from exc
+            if parsed < 0:
+                raise ValueError("price는 0 이상이어야 합니다.")
+            return parsed
+        if isinstance(value, int):
+            if value < 0:
+                raise ValueError("price는 0 이상이어야 합니다.")
+            return value
+        raise ValueError("price는 0 이상의 정수여야 합니다.")
 
     def to_chroma_metadata(self) -> dict[str, ChromaPrimitive]:
         """ChromaDB 메타데이터 규격에 맞춰 평탄한 원시 타입(str/int/float/bool)만 반환한다."""

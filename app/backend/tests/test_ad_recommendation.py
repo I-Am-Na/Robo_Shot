@@ -761,3 +761,154 @@ def test_image_bbox_crop_focuses_on_target_vehicle():
         # 230x130 박스 + 15% 여백 → 약 298x170 크기 (원본 1280x720보다 훨씬 작게 대상 차량만 잘림)
         assert 250 <= out_img.width <= 350
         assert 140 <= out_img.height <= 200
+
+
+@pytest.mark.asyncio
+async def test_weather_retry_cooldown_prevents_repeated_fetches_during_outage():
+    clock = FakeClock(datetime(2026, 12, 1, 14, 0, 0))
+    client = FakeWeatherClient(
+        WeatherReading(temperature_c=10.0, weather_code=0, weather_label="맑음"),
+        RuntimeError("network down"),
+        WeatherReading(temperature_c=7.0, weather_code=61, weather_label="약한 비"),
+        delay_seconds=0.01,
+    )
+    svc = ContextService(client, clock=clock, ttl_seconds=3600, retry_cooldown_seconds=60)
+
+    first = await svc.get_context()
+    assert (first.temperature_c, first.weather_stale) == (10.0, False)
+
+    # TTL 만료 후 동시 요청 5건 중 1건만 외부 조회 실패하고 나머지는 쿨다운으로 즉시 stale 캐시 반환
+    clock.advance(seconds=3601)
+    burst = await asyncio.gather(*(svc.get_context() for _ in range(5)))
+    assert client.calls == 2
+    assert all(r.temperature_c == 10.0 and r.weather_stale is True and r.weather_source == "stale-cache" for r in burst)
+
+    # 쿨다운(60초) 지나기 전 추가 요청도 외부 API를 두드리지 않음
+    clock.advance(seconds=59)
+    still_cooling = await svc.get_context()
+    assert client.calls == 2
+    assert still_cooling.weather_stale is True
+
+    # 쿨다운 만료 후 재시도 성공 → 정상 갱신
+    clock.advance(seconds=1)
+    recovered = await svc.get_context()
+    assert client.calls == 3
+    assert (recovered.temperature_c, recovered.weather_label, recovered.weather_stale) == (7.0, "약한 비", False)
+
+
+@pytest.mark.asyncio
+async def test_session_store_cleans_stale_mappings_and_prevents_out_of_order_rollback(tmp_path):
+    # 1) 같은 session_id의 line_num/car_num 변경 시 이전 매핑 제거
+    store_mem = AdSessionStore()
+    now = datetime(2026, 12, 1, 15, 0, 0)
+    from src.domain.ad.value_objects import AdRecommendation
+
+    rec_l1 = AdRecommendation(
+        session_id="S1", car_num="11가1111", line_num=1, status="running", created_at=now, updated_at=now
+    )
+    store_mem.put(rec_l1, bump_order=True)
+    assert store_mem.get_latest_by_line(1).session_id == "S1"
+    assert store_mem.get_latest_by_car("11가1111").session_id == "S1"
+
+    rec_l2 = AdRecommendation(
+        session_id="S1", car_num="22나2222", line_num=2, status="running", created_at=now, updated_at=now
+    )
+    store_mem.put(rec_l2, bump_order=True)
+    assert store_mem.get_latest_by_line(1) is None
+    assert store_mem.get_latest_by_car("11가1111") is None
+    assert store_mem.get_latest_by_line(2).session_id == "S1"
+    assert store_mem.get_latest_by_car("22나2222").session_id == "S1"
+
+    # 2) 세션 A(라인1) → 세션 B(라인1) 순서로 시작 후 A가 B보다 늦게 끝나도 라인1 인덱스가 A로 되돌아가지 않음
+    clock = FakeClock(now)  # 같은 시각(동률 created_at)에서도 등록 순번으로 최신성 판단
+    ctx_svc = ContextService(
+        FakeWeatherClient(WeatherReading(temperature_c=5.0, weather_code=0, weather_label="맑음")),
+        clock=clock,
+    )
+    vec_store = ChromaAdStore(DeterministicEmbedder(), persist_dir=tmp_path / "order_ads")
+    vec_store.upsert_ads([_sample_ad("ad_001")])
+
+    class OutOfOrderLLM:
+        async def analyze_situation(self, image_bytes, context, line_num=None):
+            # 첫 번째 호출(A)은 느리게, 두 번째 호출(B)은 빠르게 끝나도록 지연
+            if image_bytes == b"slow_A":
+                await asyncio.sleep(0.08)
+            else:
+                await asyncio.sleep(0.01)
+            return SituationAnalysis(
+                vehicle_type="경찰차",
+                vehicle_features=[],
+                situation_summary="심야 순찰",
+                search_query="심야 경찰차 피로 회복",
+            )
+
+        async def generate_tts_message(self, analysis, matched_ad, context):
+            return "박카스로 피로를 풀어보세요."
+
+    svc = AdRecommendationService(ctx_svc, vec_store, OutOfOrderLLM(), clock=clock)
+    svc.trigger("sess_A", image_bytes=b"slow_A", car_num="11가1111", line_num=1)
+    svc.trigger("sess_B", image_bytes=b"fast_B", car_num="11가1111", line_num=1)
+
+    await svc.wait_for_session("sess_B", timeout=2.0)
+    await svc.wait_for_session("sess_A", timeout=2.0)
+
+    # A의 결과 레코드는 정상 저장되지만, 최신 라인/차량 인덱스는 여전히 sess_B를 가리켜야 함
+    assert svc.get_result("sess_A").status == "completed"
+    assert svc.get_result("sess_B").status == "completed"
+    assert svc.get_latest_by_line(1).session_id == "sess_B"
+    assert svc.get_latest_by_car("11가1111").session_id == "sess_B"
+
+
+@pytest.mark.parametrize("bad_price", [-0.5, -1, 10.5, "-0.5", "10.5", True])
+def test_ad_item_price_rejects_negative_and_float_values(bad_price):
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        AdItem.model_validate(
+            {
+                "id": "ad_bad_price",
+                "search_document": "테스트 상품",
+                "product_name": "테스트 상품",
+                "price": bad_price,
+            }
+        )
+
+
+def test_chroma_store_wraps_embedder_and_collection_errors_as_ad_store_error(tmp_path):
+    from src.application.ad.ports import AdStoreError
+
+    class BrokenEmbedder:
+        def preload(self) -> None:
+            return None
+
+        def embed_passages(self, texts: list[str]) -> list[list[float]]:
+            raise RuntimeError("passage embed boom")
+
+        def embed_query(self, text: str) -> list[float]:
+            raise RuntimeError("query embed boom")
+
+    store = ChromaAdStore(BrokenEmbedder(), persist_dir=tmp_path / "err_ads")
+    with pytest.raises(AdStoreError, match="문서 임베딩 실패"):
+        store.upsert_ads([_sample_ad("ad_001")])
+
+    # 정상 적재 후 embed_query 실패 및 collection.get/count 실패가 AdStoreError로 변환되는지 검증
+    good_store = ChromaAdStore(DeterministicEmbedder(), persist_dir=tmp_path / "err_ads2")
+    good_store.upsert_ads([_sample_ad("ad_001")])
+    good_store._embedder = BrokenEmbedder()
+    with pytest.raises(AdStoreError, match="쿼리 임베딩 실패"):
+        good_store.search("심야 피로", top_k=1)
+
+    class BrokenCollection:
+        def count(self):
+            raise RuntimeError("count boom")
+
+        def get(self, **kwargs):
+            raise RuntimeError("get boom")
+
+    good_store._collection = BrokenCollection()
+    with pytest.raises(AdStoreError, match="건수 조회 실패"):
+        good_store.count()
+    with pytest.raises(AdStoreError, match="건수 조회 실패"):
+        good_store.search("심야 피로", top_k=1)
+    with pytest.raises(AdStoreError, match="목록 조회 실패"):
+        good_store.list_ads()

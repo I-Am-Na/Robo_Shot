@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from src.application.ad.ports import WeatherClient, WeatherClientError, WeatherReading
 from src.domain.ad.context_rules import build_local_time_metadata
@@ -40,6 +40,7 @@ class ContextService:
         latitude: float = 37.5665,
         longitude: float = 126.9780,
         ttl_seconds: int = 3600,
+        retry_cooldown_seconds: int = 60,
         default_temperature_c: float = 20.0,
         default_weather_label: str = "맑음",
     ) -> None:
@@ -48,12 +49,14 @@ class ContextService:
         self._latitude = latitude
         self._longitude = longitude
         self._ttl_seconds = max(0, ttl_seconds)
+        self._retry_cooldown_seconds = max(0, retry_cooldown_seconds)
         self._default_temp = default_temperature_c
         self._default_label = default_weather_label
 
         self._lock = asyncio.Lock()
         self._cached_weather: WeatherReading | None = None
         self._cached_at: datetime | None = None
+        self._next_retry_at: datetime | None = None
         self._override: ContextOverride | None = None
 
     @property
@@ -98,6 +101,15 @@ class ContextService:
                 weather_source="open-meteo",
             )
 
+        if not force_refresh and self._is_in_retry_cooldown(now):
+            return self._build_stale_or_default_context(
+                date_str=date_str,
+                day_of_week=day_of_week,
+                is_weekend=is_weekend,
+                hour=hour,
+                time_slot=time_slot,
+            )
+
         async with self._lock:
             now = self._clock()
             date_str, day_of_week, is_weekend, hour, time_slot = build_local_time_metadata(now)
@@ -119,9 +131,19 @@ class ContextService:
                     weather_source="open-meteo",
                 )
 
+            if not force_refresh and self._is_in_retry_cooldown(now):
+                return self._build_stale_or_default_context(
+                    date_str=date_str,
+                    day_of_week=day_of_week,
+                    is_weekend=is_weekend,
+                    hour=hour,
+                    time_slot=time_slot,
+                )
+
             try:
                 reading = await self._weather_client.fetch(self._latitude, self._longitude)
             except (WeatherClientError, TimeoutError) as exc:
+                self._mark_retry_cooldown()
                 logger.warning("날씨 조회 실패 (폴백 사용): %s", exc)
                 return self._build_stale_or_default_context(
                     date_str=date_str,
@@ -131,6 +153,7 @@ class ContextService:
                     time_slot=time_slot,
                 )
             except Exception as exc:  # noqa: BLE001 - 어떤 예외도 주유 흐름을 막지 않는다
+                self._mark_retry_cooldown()
                 logger.warning("날씨 조회 중 예기치 않은 오류 (폴백 사용): %s", exc)
                 return self._build_stale_or_default_context(
                     date_str=date_str,
@@ -142,6 +165,7 @@ class ContextService:
 
             self._cached_weather = reading
             self._cached_at = self._clock()
+            self._next_retry_at = None
             return EnvironmentContext(
                 mode="live",
                 date=date_str,
@@ -161,6 +185,17 @@ class ContextService:
             return False
         elapsed = (now - self._cached_at).total_seconds()
         return 0 <= elapsed < self._ttl_seconds
+
+    def _is_in_retry_cooldown(self, now: datetime) -> bool:
+        if self._next_retry_at is None or self._retry_cooldown_seconds <= 0:
+            return False
+        return now < self._next_retry_at
+
+    def _mark_retry_cooldown(self) -> None:
+        if self._retry_cooldown_seconds > 0:
+            self._next_retry_at = self._clock() + timedelta(seconds=self._retry_cooldown_seconds)
+        else:
+            self._next_retry_at = None
 
     def _build_stale_or_default_context(
         self,

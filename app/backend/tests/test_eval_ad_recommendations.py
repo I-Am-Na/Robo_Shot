@@ -136,3 +136,15 @@ async def test_evaluate_scenarios_retrieval_and_e2e_modes(tmp_path):
     report = format_summary_report(e2e_summary)
     assert "Hit@1: 2/2 (100.0%)" in report
     assert "심야 경찰차" in report
+
+
+@pytest.mark.asyncio
+async def test_evaluate_scenarios_and_cli_reject_non_positive_top_k(tmp_path):
+    from scripts.eval_ad_recommendations import main as eval_main
+
+    store = _build_eval_store(tmp_path)
+    with pytest.raises(ValueError, match="1 이상"):
+        await evaluate_scenarios([], store=store, mode="retrieval", top_k=0)
+    with pytest.raises(SystemExit) as exc_info:
+        eval_main(["--top-k", "0", "--print-template"])
+    assert exc_info.value.code != 0

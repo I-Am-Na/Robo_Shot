@@ -175,6 +175,8 @@ async def evaluate_scenarios(
     base_dir: Path | None = None,
 ) -> EvalSummary:
     """주어진 시나리오 목록에 대해 추천 품질을 평가하고 요약 리포트를 반환한다."""
+    if top_k < 1:
+        raise ValueError(f"top_k는 1 이상이어야 합니다: {top_k}")
     if mode == "e2e" and context_service is None:
         context_service = ContextService(
             weather_client=_StaticWeatherClient(),
@@ -427,12 +429,22 @@ async def _run_cli(args: argparse.Namespace) -> int:
     return 0
 
 
+def _positive_int(raw: str) -> int:
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("1 이상의 정수여야 합니다.") from exc
+    if value < 1:
+        raise argparse.ArgumentTypeError("1 이상의 정수여야 합니다.")
+    return value
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="상황 인식 맞춤형 광고 추천 품질 평가 CLI")
     parser.add_argument("--ads", help="광고 카탈로그 JSON 파일 경로")
     parser.add_argument("--scenarios", help="평가 시나리오 JSON 파일 경로")
     parser.add_argument("--mode", choices=("e2e", "retrieval"), default="e2e", help="평가 모드 (기본: e2e)")
-    parser.add_argument("--top-k", type=int, default=3, help="상위 K건 검색 (기본: 3)")
+    parser.add_argument("--top-k", type=_positive_int, default=3, help="상위 K건 검색 (1 이상, 기본: 3)")
     parser.add_argument("--model", default=None, help="OpenAI 모델명 오버라이드 (미지정 시 .env OPENAI_MODEL)")
     parser.add_argument("--embedding-model", default=settings.ad_embedding_model, help="임베딩 모델명")
     parser.add_argument("--chroma-dir", default=None, help="ChromaDB 디렉터리 (미지정 시 임시 격리 디렉터리 사용)")

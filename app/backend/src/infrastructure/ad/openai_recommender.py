@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from src.application.ad.ports import AdLLMError
@@ -84,7 +85,11 @@ class OpenAIAdRecommender:
             }
         ]
         if image_bytes:
-            data_url = prepare_image_data_url(image_bytes, max_width=self._image_max_width)
+            data_url = await asyncio.to_thread(
+                prepare_image_data_url,
+                image_bytes,
+                max_width=self._image_max_width,
+            )
             user_content.append(
                 {
                     "type": "image_url",

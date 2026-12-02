@@ -40,17 +40,42 @@ class AdSessionStore:
         self._sessions: OrderedDict[str, AdRecommendation] = OrderedDict()
         self._by_car: dict[str, str] = {}
         self._by_line: dict[int, str] = {}
+        self._seq: int = 0
+        self._session_order: dict[str, int] = {}
 
-    def put(self, recommendation: AdRecommendation) -> None:
+    def put(self, recommendation: AdRecommendation, *, bump_order: bool = False) -> None:
         sid = recommendation.session_id
+        prev = self._sessions.get(sid)
+        if prev is not None:
+            if prev.car_num and prev.car_num != recommendation.car_num and self._by_car.get(prev.car_num) == sid:
+                self._by_car.pop(prev.car_num, None)
+            if (
+                prev.line_num is not None
+                and prev.line_num != recommendation.line_num
+                and self._by_line.get(prev.line_num) == sid
+            ):
+                self._by_line.pop(prev.line_num, None)
+
+        if bump_order or sid not in self._session_order:
+            self._seq += 1
+            self._session_order[sid] = self._seq
+        my_order = self._session_order[sid]
+
         self._sessions[sid] = recommendation
         self._sessions.move_to_end(sid)
+
         if recommendation.car_num:
-            self._by_car[recommendation.car_num] = sid
+            existing_car_sid = self._by_car.get(recommendation.car_num)
+            if existing_car_sid is None or self._session_order.get(existing_car_sid, -1) <= my_order:
+                self._by_car[recommendation.car_num] = sid
         if recommendation.line_num is not None:
-            self._by_line[recommendation.line_num] = sid
+            existing_line_sid = self._by_line.get(recommendation.line_num)
+            if existing_line_sid is None or self._session_order.get(existing_line_sid, -1) <= my_order:
+                self._by_line[recommendation.line_num] = sid
+
         while len(self._sessions) > self._max_sessions:
             oldest_sid, oldest = self._sessions.popitem(last=False)
+            self._session_order.pop(oldest_sid, None)
             if oldest.car_num and self._by_car.get(oldest.car_num) == oldest_sid:
                 self._by_car.pop(oldest.car_num, None)
             if oldest.line_num is not None and self._by_line.get(oldest.line_num) == oldest_sid:
@@ -120,7 +145,7 @@ class AdRecommendationService:
             created_at=now,
             updated_at=now,
         )
-        self._sessions.put(initial)
+        self._sessions.put(initial, bump_order=True)
 
         prev_task = self._tasks.pop(session_id, None)
         if prev_task is not None and not prev_task.done():
