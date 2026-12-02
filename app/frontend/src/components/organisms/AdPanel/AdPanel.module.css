@@ -1,0 +1,31 @@
+/* 고객 화면 1번 오른쪽 광고 영역 (960×1080 기준 px, KioskLayout 이 함께 비율을 맞춘다) */
+.panel {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  font-family: var(--k-font);
+}
+
+/* 왼쪽 키오스크 머리띠(120px)를 오른쪽까지 이어 한 화면처럼 */
+.band {
+  height: 120px;
+  flex: none;
+  background: var(--k-head);
+  box-shadow: inset 0 -3px 0 var(--k-yellow);
+}
+
+/* 광고가 들어갈 자리: 왼쪽 흰 작업 영역과 위·아래 선을 맞춘다 */
+.slot {
+  flex: 1;
+  min-height: 0;
+  margin: 20px 48px 0 0;
+  border-radius: 16px;
+  background: var(--k-sheet);
+  overflow: hidden;
+}
+
+/* 왼쪽 아래 버튼 줄 높이 */
+.foot {
+  height: 112px;
+  flex: none;
+}

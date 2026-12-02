@@ -4,6 +4,8 @@ import styles from './KioskLayout.module.css';
 
 export const KIOSK_W = 1920;
 export const KIOSK_H = 1080;
+/** 고객 화면 1번 오른쪽 광고 폭: 키오스크 화면(1920)을 그대로 두고 옆에 붙인다 → 전체 2880×1080 */
+export const ASIDE_W = 960;
 
 export interface KioskLayoutProps {
   header: ReactNode;
@@ -19,18 +21,22 @@ export interface KioskLayoutProps {
   fit?: 'window' | 'container';
   /** 화면을 처음 누를 때 (음성 안내 켜기 등) */
   onFirstTouch?: () => void;
+  /** 오른쪽 칸 (고객 화면 1번 광고). 실제 키오스크 창(window)에서만 보인다 */
+  aside?: ReactNode;
   children: ReactNode;
 }
 
-function useWindowScale(enabled: boolean) {
-  const calc = () => Math.min(window.innerWidth / KIOSK_W, window.innerHeight / KIOSK_H);
+function useWindowScale(enabled: boolean, width: number) {
+  const calc = () => Math.min(window.innerWidth / width, window.innerHeight / KIOSK_H);
   const [scale, setScale] = useState(calc);
   useEffect(() => {
     if (!enabled) return;
     const onResize = () => setScale(calc());
+    onResize();
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, [enabled]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, width]);
   return scale;
 }
 
@@ -51,11 +57,25 @@ function useContainerScale(enabled: boolean) {
 }
 
 /** 1920×1080 터치스크린 화면 뼈대. 비율을 유지한 채 창(또는 칸)에 맞춘다. */
-export function KioskLayout({ header, footer, danger, stageKey, fit = 'window', onFirstTouch, children }: KioskLayoutProps) {
+export function KioskLayout({ header, footer, danger, stageKey, fit = 'window', onFirstTouch, aside, children }: KioskLayoutProps) {
   const inContainer = fit === 'container';
-  const windowScale = useWindowScale(!inContainer);
+  const split = !inContainer && aside != null;
+  const windowScale = useWindowScale(!inContainer, split ? KIOSK_W + ASIDE_W : KIOSK_W);
   const { ref, scale: boxScale } = useContainerScale(inContainer);
   const scale = inContainer ? boxScale : windowScale;
+
+  const frame = (
+    <div
+      className={`${styles.frame} ${inContainer ? styles.frameInBox : ''}`}
+      style={split ? undefined : { transform: `scale(${scale})` }}
+    >
+      {header}
+      <main key={stageKey} className={`${styles.stage} ${danger ? styles.danger : ''}`}>
+        {children}
+      </main>
+      {footer}
+    </div>
+  );
 
   return (
     <div
@@ -64,13 +84,14 @@ export function KioskLayout({ header, footer, danger, stageKey, fit = 'window', 
       style={inContainer ? { height: KIOSK_H * scale } : undefined}
       onPointerDown={onFirstTouch}
     >
-      <div className={`${styles.frame} ${inContainer ? styles.frameInBox : ''}`} style={{ transform: `scale(${scale})` }}>
-        {header}
-        <main key={stageKey} className={`${styles.stage} ${danger ? styles.danger : ''}`}>
-          {children}
-        </main>
-        {footer}
-      </div>
+      {split ? (
+        <div className={styles.split} style={{ width: KIOSK_W + ASIDE_W, transform: `scale(${scale})` }}>
+          {frame}
+          <div className={styles.aside}>{aside}</div>
+        </div>
+      ) : (
+        frame
+      )}
     </div>
   );
 }

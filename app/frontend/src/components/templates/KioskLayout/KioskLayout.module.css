@@ -70,3 +70,18 @@
     animation: none;
   }
 }
+
+/* 고객 화면 1번: 왼쪽 키오스크(1920) + 오른쪽 광고(960). 둘을 함께 창에 맞춘다 */
+.split {
+  height: 1080px;
+  flex: none;
+  display: flex;
+  transform-origin: center center;
+  background: var(--k-ground);
+}
+
+.aside {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}

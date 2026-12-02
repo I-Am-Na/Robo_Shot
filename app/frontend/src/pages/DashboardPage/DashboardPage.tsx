@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Text } from '@/components/atoms';
-import { AlertBoard, CarEntrySimulator, RobotStopBanner, CarStatusTable, SettingsMenu, VoiceOrderPanel } from '@/components/organisms';
+import { AlertBoard, CarEntrySimulator, ConnectionStatus, RobotStopBanner, CarStatusTable, SettingsMenu, VoiceOrderPanel } from '@/components/organisms';
 import { useAlertChime } from '@/hooks/useAlertChime';
 import { usePolling } from '@/hooks/usePolling';
+import { useServerOffline } from '@/hooks/useServerOffline';
 import { useReadyAnnouncement } from '@/hooks/useReadyAnnouncement';
 import {
   FUELING_START_MESSAGE,
@@ -16,7 +17,8 @@ import {
 import { isRecognitionSupported } from '@/services/speechRecognition';
 import { acknowledgeAlert, listActiveAlerts, resolveAlert } from '@/services/alertService';
 import { getActiveStop, releaseStop } from '@/services/robotStopService';
-import type { Alert, RobotStop } from '@/types/api';
+import { getRobotLink } from '@/services/robotService';
+import type { Alert, RobotLinkResponse, RobotStop } from '@/types/api';
 import { useCarStore } from '@/stores/useCarStore';
 import { REASK_DELAY_MS, useOrderStore, wait, type OrderPhase } from '@/stores/useOrderStore';
 import { KioskPage } from '@/pages/KioskPage';
@@ -56,6 +58,17 @@ export function DashboardPage() {
   }, []);
   usePolling(pollAlerts, ALERT_POLL_MS);
   useAlertChime(alerts);
+
+  // ---- 연결 상태: 서버(이 화면의 요청들) · 로봇(server_bridge 가 마지막으로 서버를 부른 때) ----
+  const server = useServerOffline();
+  const [robotLink, setRobotLink] = useState<RobotLinkResponse | null>(null);
+  const pollLink = useCallback(() => {
+    getRobotLink()
+      .then(setRobotLink)
+      .catch(() => setRobotLink(null));
+  }, []);
+  usePolling(pollLink, ALERT_POLL_MS);
+  const robotOffline = !server.offline && robotLink !== null && !robotLink.connected;
 
   // ---- 화면 긴급 정지 ----
   const [robotStop, setRobotStop] = useState<RobotStop | null>(null);
@@ -154,7 +167,14 @@ export function DashboardPage() {
 
   return (
     <section className={styles.page}>
-      <RobotStopBanner key={robotStop?.id} stop={robotStop} releasing={releasing} onRelease={() => void release()} />
+      <ConnectionStatus serverOffline={server.offline} robot={robotLink} />
+      <RobotStopBanner
+        key={robotStop?.id}
+        stop={robotStop}
+        releasing={releasing}
+        robotOffline={robotOffline}
+        onRelease={() => void release()}
+      />
       <AlertBoard
         alerts={alerts ?? []}
         now={alertNow}

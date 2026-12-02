@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 
 from src.application.car.use_cases import GetRobotTaskUseCase
+from src.application.robot_link.heartbeat import RobotHeartbeat
 from src.application.robot_action.dto import CreateRobotActionInput, UpdateRobotActionInput
 from src.application.robot_action.use_cases import (
     CreateRobotActionUseCase,
@@ -13,6 +14,7 @@ from src.application.robot_action.use_cases import (
 from src.core.dependencies import (
     get_create_robot_action_use_case,
     get_list_robot_actions_use_case,
+    get_robot_heartbeat,
     get_robot_task_use_case,
     get_update_robot_action_use_case,
 )
@@ -24,6 +26,7 @@ from src.presentation.api.v1.schemas import (
     RobotActionListResponse,
     RobotActionResponse,
     RobotActionUpdateRequest,
+    RobotLinkResponse,
     RobotTaskResponse,
 )
 
@@ -37,14 +40,19 @@ def _error(status_code: int, message: str) -> JSONResponse:
 
 
 @router.get("/robot/task", response_model=RobotTaskResponse)
-async def get_robot_task(use_case: GetRobotTaskUseCase = Depends(get_robot_task_use_case)):
+async def get_robot_task(
+    use_case: GetRobotTaskUseCase = Depends(get_robot_task_use_case),
+    heartbeat: RobotHeartbeat = Depends(get_robot_heartbeat),
+):
     """주유 로봇 polling용.
 
     결제가 끝난(paid) 차량이 있으면 start=true와 차량 정보를 준다.
     로봇은 주유를 마치면 PUT /car/{car_num}/complete 를 호출한다.
     완료 전까지는 같은 차량이 계속 내려오므로, 로봇은 이미 주유 중인 car_num이면 무시한다.
     긴급 정지 중이면 stop=true, stop_id 를 주고 start=false (주유 중이어도 매번 확인해야 한다).
+    이 호출이 곧 '로봇 연결됨' 신호다 (GET /robot/link). DB가 실패해도 로봇은 살아 있으므로 먼저 기록한다.
     """
+    heartbeat.beat()
     try:
         task = await use_case.execute()
     except Exception as exc:
@@ -62,6 +70,20 @@ async def get_robot_task(use_case: GetRobotTaskUseCase = Depends(get_robot_task_
         stop=task.stop,
         stop_id=task.stop_id,
         reset_id=task.reset_id,
+    )
+
+
+@router.get("/robot/link", response_model=RobotLinkResponse)
+async def get_robot_link(heartbeat: RobotHeartbeat = Depends(get_robot_heartbeat)):
+    """대시보드용: 로봇 PC(server_bridge)가 마지막으로 GET /robot/task 를 부른 지 얼마나 됐는지."""
+    s = heartbeat.status()
+    return RobotLinkResponse(
+        success=True,
+        message="connected" if s.connected else ("never" if s.last_seen_at is None else "lost"),
+        connected=s.connected,
+        last_seen_at=s.last_seen_at,
+        seconds_since=s.seconds_since,
+        timeout_seconds=s.timeout_s,
     )
 
 

@@ -8,6 +8,8 @@ export interface RobotStopBannerProps {
   /** 해제 전 긴급 정지. 없으면 아무것도 그리지 않는다 */
   stop: RobotStop | null;
   releasing?: boolean;
+  /** 로봇 PC가 서버에 연결돼 있지 않음: 정지 명령이 로봇에 닿지 않는다 */
+  robotOffline?: boolean;
   onRelease: () => void;
 }
 
@@ -21,7 +23,7 @@ const STATUS_TEXT: Record<Exclude<RobotStop['status'], 'released'>, string> = {
  * 대시보드 맨 위: 화면 긴급 정지 중. [정지 해제]는 관리자가 현장(노즐·캡·차량)을 확인한 뒤에만.
  * 해제하면 로봇 쪽 server_bridge 가 /robo_shot/robot/reset 을 부른다.
  */
-export function RobotStopBanner({ stop, releasing = false, onRelease }: RobotStopBannerProps) {
+export function RobotStopBanner({ stop, releasing = false, robotOffline = false, onRelease }: RobotStopBannerProps) {
   const [confirming, setConfirming] = useState(false);
   if (!stop || stop.status === 'released') return null;
 
@@ -33,6 +35,9 @@ export function RobotStopBanner({ stop, releasing = false, onRelease }: RobotSto
           {stop.line_num}번 라인에서 요청{stop.car_num ? ` · ${formatPlate(stop.car_num)}` : ''} · {STATUS_TEXT[stop.status]}
           {stop.message ? ` (${stop.message})` : ''}
         </span>
+        {robotOffline && stop.status !== 'confirmed' && (
+          <strong className={styles.offline}>로봇이 서버에 연결돼 있지 않아 정지 명령이 전달되지 않습니다 · 현장 비상 정지 버튼을 누르세요</strong>
+        )}
       </div>
       {confirming ? (
         <div className={styles.confirm}>

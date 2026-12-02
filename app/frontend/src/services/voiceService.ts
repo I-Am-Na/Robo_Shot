@@ -2,6 +2,9 @@
 import type { BaseResponse } from '@/types/api';
 import { request } from './apiClient';
 
+/** 음성 주문(OpenAI 인식·주문 에이전트·음성 합성)은 수 초~십수 초 걸린다: 기본 제한시간(8초) 대신 */
+export const VOICE_TIMEOUT_MS = 30 * 1000;
+
 export interface VoiceReply extends BaseResponse {
   reply_text: string | null;
   /** mp3 (base64). TTS 실패 시 null */
@@ -42,13 +45,18 @@ export async function getVoiceStatus(): Promise<VoiceStatus> {
 }
 
 export function startVoiceSession(carNum: string): Promise<VoiceReply> {
-  return request<VoiceReply>('/voice/session/start', { method: 'POST', body: JSON.stringify({ car_num: carNum }) });
+  return request<VoiceReply>('/voice/session/start', {
+    method: 'POST',
+    body: JSON.stringify({ car_num: carNum }),
+    timeoutMs: VOICE_TIMEOUT_MS,
+  });
 }
 
 export async function sendVoiceTurn(carNum: string, audio: Blob): Promise<VoiceReply> {
   return request<VoiceReply>('/voice/session/turn', {
     method: 'POST',
     body: JSON.stringify({ car_num: carNum, audio_b64: await blobToBase64(audio), mime_type: audio.type || 'audio/webm' }),
+    timeoutMs: VOICE_TIMEOUT_MS,
   });
 }
 
@@ -57,17 +65,23 @@ export function sendVoiceText(carNum: string, text: string): Promise<VoiceReply>
   return request<VoiceReply>('/voice/session/turn', {
     method: 'POST',
     body: JSON.stringify({ car_num: carNum, text }),
+    timeoutMs: VOICE_TIMEOUT_MS,
   });
 }
 
 export function resetVoiceSession(carNum: string): Promise<VoiceReply> {
-  return request<VoiceReply>('/voice/session/reset', { method: 'POST', body: JSON.stringify({ car_num: carNum }) });
+  return request<VoiceReply>('/voice/session/reset', {
+    method: 'POST',
+    body: JSON.stringify({ car_num: carNum }),
+    timeoutMs: VOICE_TIMEOUT_MS,
+  });
 }
 
 export async function ttsAudio(text: string): Promise<string | null> {
   const res = await request<BaseResponse & { audio_b64: string | null }>('/voice/tts', {
     method: 'POST',
     body: JSON.stringify({ text }),
+    timeoutMs: VOICE_TIMEOUT_MS,
   });
   return res.audio_b64;
 }

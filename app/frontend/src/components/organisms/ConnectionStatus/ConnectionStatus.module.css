@@ -1,0 +1,37 @@
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.ok {
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
+
+.bad {
+  background: var(--color-danger);
+  color: #fff;
+}
+
+.unknown {
+  background: var(--color-neutral-bg);
+  color: var(--color-text-muted);
+}

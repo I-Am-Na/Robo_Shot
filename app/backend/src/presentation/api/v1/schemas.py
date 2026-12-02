@@ -80,6 +80,15 @@ class PayRequest(BaseModel):
     amount: int = Field(..., gt=0, le=10_000_000, description="결제 금액(원)")
 
 
+class RobotLinkResponse(BaseModel):
+    success: bool
+    message: str = Field(..., description="connected | lost(끊김) | never(서버가 켜진 뒤 한 번도 안 옴)")
+    connected: bool
+    last_seen_at: datetime | None = Field(None, description="로봇이 마지막으로 GET /robot/task 를 부른 시각")
+    seconds_since: float | None = Field(None, description="그로부터 지난 초")
+    timeout_seconds: float
+
+
 class RobotTaskResponse(BaseModel):
     success: bool
     message: str

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import {
+  AdPanel,
   DonePanel,
   EmergencyPanel,
   FaultPanel,
@@ -8,6 +9,7 @@ import {
   IdlePanel,
   KioskFooter,
   KioskHeader,
+  KioskOfflineBanner,
   KioskStepper,
   OrderPanel,
   PaymentPanel,
@@ -17,6 +19,7 @@ import {
 import { FuelPriceBoard } from '@/components/molecules';
 import { KioskLayout } from '@/components/templates';
 import { usePolling } from '@/hooks/usePolling';
+import { useServerOffline } from '@/hooks/useServerOffline';
 import { getActiveAlert, raiseAlert } from '@/services/alertService';
 import { getActiveStop, releaseStop, requestStop } from '@/services/robotStopService';
 import { getFuelPrices, unitPriceNote } from '@/services/fuelPriceService';
@@ -52,6 +55,8 @@ const ADMIN_CALLED_MESSAGE = '관리자에게 알렸습니다. 잠시 기다려 
 const ADMIN_ACK_MESSAGE = '관리자가 확인했습니다. 곧 도착합니다';
 const AUTO_RETRY = 2;
 const DEV = import.meta.env.DEV;
+/** 오른쪽에 광고 영역을 붙일 라인 (새 창으로 연 실제 고객 화면만. 대시보드 미리보기에는 없음) */
+const AD_LINES: LineNum[] = [1];
 
 /** 단계가 바뀔 때 한 번 말하는 안내 (주문 단계는 아래 takeOrder가 따로 처리) */
 const ANNOUNCE: Partial<Record<KioskStage, string>> = {
@@ -283,6 +288,9 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
         ? { tone: 'ok' as const, text: '관리자가 확인했습니다. 곧 도착합니다.' }
         : null;
 
+  // ---- 서버 연결: 응답이 OFFLINE_AFTER_MS(5초) 넘게 없으면 띠를 띄운다 (미리보기는 대시보드가 따로 표시) ----
+  const server = useServerOffline();
+
   // ---- 화면 ----
   const amount = (order.carNum === car?.car_num ? order.order?.amount : null) ?? action?.amount ?? null;
   const fuelType = car?.fuel_type ?? (order.carNum === car?.car_num ? order.order?.fuelType : null) ?? null;
@@ -391,6 +399,7 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
       stageKey={STAGE_KEY[stage] ?? stage}
       danger={stage === 'emergency'}
       onFirstTouch={firstTouch}
+      aside={!embedded && AD_LINES.includes(lineNum) ? <AdPanel /> : undefined}
       header={<KioskHeader lineNum={lineNum} carNum={car?.car_num} stepper={stage === 'idle' ? null : stepper} />}
       footer={
         <KioskFooter
@@ -404,6 +413,7 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
       }
     >
       {body}
+      {!embedded && server.offline && <KioskOfflineBanner sinceMs={server.sinceMs} />}
       {toast && (
         <div
           role="status"

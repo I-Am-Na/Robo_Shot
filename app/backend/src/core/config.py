@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     # 주유를 마친(done) 차량이 빠져나가는 동안 다시 감지돼도 이 시간(초) 동안은 대기열에 다시 넣지 않는다.
     done_redetect_window_seconds: int = 120
 
+    # 로봇 연결: 로봇 PC가 GET /robot/task 를 이 시간(초)보다 오래 부르지 않으면 대시보드에 '로봇 연결 끊김'
+    robot_link_timeout_seconds: float = 3.0
+
     # 개발용 API(POST /dev/reset: 테스트 데이터 초기화·삭제). 실제 운영에서는 .env에 ENABLE_DEV_TOOLS=false
     enable_dev_tools: bool = True
 

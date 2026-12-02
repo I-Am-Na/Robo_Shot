@@ -29,3 +29,8 @@ it('tells the admin when the robot did not confirm the stop', () => {
   expect(screen.getByText(/현장 비상 정지 필요/)).toBeInTheDocument();
   expect(screen.getByText(/정지 서비스가 없습니다/)).toBeInTheDocument();
 });
+
+it('warns that the stop cannot reach a disconnected robot', () => {
+  render(<RobotStopBanner stop={{ ...stop, status: 'requested', message: null }} robotOffline onRelease={vi.fn()} />);
+  expect(screen.getByText(/정지 명령이 전달되지 않습니다/)).toBeInTheDocument();
+});

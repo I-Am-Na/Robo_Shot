@@ -27,6 +27,7 @@ from src.application.alert.use_cases import (
     ResolveAlertUseCase,
 )
 from src.application.dev.use_cases import ResetDataUseCase
+from src.application.robot_link.heartbeat import RobotHeartbeat
 from src.application.robot_stop.use_cases import (
     AckStopUseCase,
     GetActiveStopUseCase,
@@ -100,6 +101,18 @@ def _make_fuel_price_service() -> FuelPriceService:
 
 # 주유 단가 (한국석유공사 전국 평균, 1시간마다 갱신). main.py 가 서버 시작 시 갱신 루프를 돌린다.
 fuel_prices = _make_fuel_price_service()
+
+
+# 로봇 연결 상태 (GET /robot/task 호출 = 살아 있음). 시각은 now_local 과 같은 기준(초 단위 반올림 X)
+def _now_precise() -> datetime:
+    return datetime.now(ZoneInfo(settings.timezone)).replace(tzinfo=None)
+
+
+robot_heartbeat = RobotHeartbeat(clock=_now_precise, timeout_s=settings.robot_link_timeout_seconds)
+
+
+def get_robot_heartbeat() -> RobotHeartbeat:
+    return robot_heartbeat
 
 
 def get_robot_task_use_case(session: AsyncSession = Depends(get_session)) -> GetRobotTaskUseCase:
