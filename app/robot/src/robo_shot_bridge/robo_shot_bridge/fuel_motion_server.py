@@ -22,6 +22,8 @@
   home_joints     대기 자세 관절값 6개 (doosan)
   robot_id        두산 로봇 namespace  (기본 dsr01, doosan)
   robot_model     두산 로봇 모델       (기본 m0609, doosan)
+  vision_model_dir  손목 AI 모델 폴더 (기본: app/wrist/models 자동 탐색, doosan cap_open)
+  vision_preview    true 면 카메라+YOLO 검출 화면을 /robo_shot/cap_vision/preview 로 발행·창 표시 (기본 false)
 """
 
 import threading
@@ -56,6 +58,8 @@ class FuelMotionServer(Node):
         self.declare_parameter("home_joints", [0.0])
         self.declare_parameter("robot_id", "dsr01")
         self.declare_parameter("robot_model", "m0609")
+        self.declare_parameter("vision_model_dir", "")
+        self.declare_parameter("vision_preview", False)
 
         backend = self.get_parameter("backend").value
         if backend == "doosan":
@@ -64,6 +68,8 @@ class FuelMotionServer(Node):
                 self, home if len(home) == 6 else [],
                 robot_id=self.get_parameter("robot_id").value,
                 robot_model=self.get_parameter("robot_model").value,
+                vision_model_dir=self.get_parameter("vision_model_dir").value,
+                vision_preview=bool(self.get_parameter("vision_preview").value),
             )
         else:
             self._backend = SimBackend(float(self.get_parameter("motion_seconds").value))
