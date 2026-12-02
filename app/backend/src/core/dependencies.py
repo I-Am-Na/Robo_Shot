@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from functools import lru_cache
 from zoneinfo import ZoneInfo
@@ -43,7 +44,7 @@ from src.application.voice.use_cases import VoiceOrderService, VoiceSessions
 from src.core.config import settings
 from src.domain.car.value_objects import FuelType
 from src.domain.voice.order_dialog import OrderDialog
-from src.infrastructure.db.session import get_session
+from src.infrastructure.db.session import SessionLocal, get_session
 from src.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 
 # 주유 대기열(ready/waiting) 판단을 한 번에 하나씩만 하도록 막는 잠금. 프로세스 1개 기준.
@@ -237,7 +238,35 @@ def get_voice_order_service(session: AsyncSession = Depends(get_session)) -> Voi
 # ---- 상황 인식 맞춤형 광고 추천 ----
 _ad_context_service = None
 _ad_sessions = None
+_ad_catalog_service = None
 _ad_recommendation_service = None
+
+
+@asynccontextmanager
+async def _open_uow():
+    async with SessionLocal() as session:
+        yield SqlAlchemyUnitOfWork(session)
+
+
+def _try_get_ad_store():
+    try:
+        return get_ad_store()
+    except Exception:  # noqa: BLE001 - 저장소 초기화 실패 시에도 서버 동작은 유지하고 이후 재시도
+        return None
+
+
+def get_ad_catalog_service():
+    """MySQL ad_product 원본 관리 + ChromaDB 단방향 동기화 서비스 싱글톤."""
+    global _ad_catalog_service
+    if _ad_catalog_service is None:
+        from src.application.ad.catalog_service import AdCatalogService
+
+        _ad_catalog_service = AdCatalogService(
+            uow_factory=_open_uow,
+            store_provider=_try_get_ad_store,
+            clock=now_local,
+        )
+    return _ad_catalog_service
 
 
 def get_ad_context_service():
@@ -321,6 +350,7 @@ def get_ad_recommendation_service():
             llm=get_ad_llm(),
             clock=now_local,
             sessions=_ad_sessions,
+            catalog_service=get_ad_catalog_service(),
             analysis_timeout_seconds=settings.ad_analysis_timeout_seconds,
             tts_timeout_seconds=settings.ad_tts_timeout_seconds,
         )

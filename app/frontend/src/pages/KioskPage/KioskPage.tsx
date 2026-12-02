@@ -168,17 +168,12 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
     if (!actionCar) setAction(null);
   }, [actionCar]);
 
-  // 맞춤 광고 추천: 오른쪽 광고 영역(AdPanel)이 붙은 고객 화면에서 현재 차량 기준 추천 결과를 조회한다
+  // 맞춤 광고 추천: 결제 완료 후 주유 중(connecting·fueling·disconnecting) 또는 대기(waiting) 시점에만 표시한다
   const showAdPanel = !embedded && AD_LINES.includes(lineNum);
   const adTargetCar =
     showAdPanel &&
     car &&
-    (stage === 'order' ||
-      stage === 'payment' ||
-      stage === 'waiting' ||
-      stage === 'connecting' ||
-      stage === 'fueling' ||
-      stage === 'disconnecting')
+    (stage === 'waiting' || stage === 'connecting' || stage === 'fueling' || stage === 'disconnecting')
       ? car.car_num
       : null;
   const [adRecommendation, setAdRecommendation] = useState<AdRecommendation | null>(null);
@@ -271,10 +266,10 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
     setVoiceReady(true);
   };
 
-  // 맞춤 광고 추천 TTS: 대기·주유 단계에서만(음성 주문과 충돌 방지) 세션당 1회 읽어준다
+  // 맞춤 광고 추천 TTS: 별도 터치 없이도 결제 완료(주유 중)·대기 시점에 세션당 1회 읽어준다
   const spokenAd = useRef<string | null>(null);
   useEffect(() => {
-    if (embedded || !voiceReady) return;
+    if (embedded) return;
     if (stage !== 'waiting' && stage !== 'connecting' && stage !== 'fueling') return;
     if (!adRecommendation) return;
     if (adRecommendation.status !== 'completed' && adRecommendation.status !== 'fallback') return;
@@ -283,12 +278,12 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
     const key = `${adRecommendation.session_id}:${adRecommendation.updated_at}`;
     if (spokenAd.current === key) return;
     const timer = window.setTimeout(() => {
-      if (!voiceRef.current || spokenAd.current === key) return;
+      if (spokenAd.current === key) return;
       spokenAd.current = key;
-      void say(msg);
+      void speak(msg);
     }, 2500);
     return () => window.clearTimeout(timer);
-  }, [adRecommendation, embedded, stage, voiceReady, say]);
+  }, [adRecommendation, embedded, stage]);
 
   const showToast = (text: string) => {
     setToast(text);

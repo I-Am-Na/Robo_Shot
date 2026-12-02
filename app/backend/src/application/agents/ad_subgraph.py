@@ -34,6 +34,7 @@ from src.domain.ad.value_objects import (
 from src.infrastructure.ad.image_utils import resize_image_bytes
 
 if TYPE_CHECKING:
+    from src.application.ad.catalog_service import AdCatalogService
     from src.application.ad.context_service import ContextService
     from src.application.ad.ports import AdRecommendationLLM, AdVectorStore
 
@@ -73,6 +74,7 @@ def build_ad_subgraph(
     store: AdVectorStore | None,
     llm: AdRecommendationLLM | None,
     clock: Callable[[], datetime],
+    catalog_service: AdCatalogService | None = None,
     analysis_timeout_seconds: float = 10.0,
     tts_timeout_seconds: float = 4.0,
 ):
@@ -152,7 +154,13 @@ def build_ad_subgraph(
             }
 
         try:
-            matches = await asyncio.to_thread(store.search, analysis.search_query, top_k)
+            fetch_k = max(top_k * 3, top_k) if catalog_service is not None else top_k
+            raw_matches = await asyncio.to_thread(store.search, analysis.search_query, fetch_k)
+            matches = (
+                await catalog_service.hydrate_matches(raw_matches, top_k=top_k)
+                if catalog_service is not None
+                else raw_matches
+            )
             return {
                 "candidates": matches,
                 "matched_ad": matches[0] if matches else None,

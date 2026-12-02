@@ -1,0 +1,92 @@
+{
+  "ads": [
+    {
+      "id": "ad_001",
+      "search_document": "박카스 D 피로회복제 비타민 에너지 음료. 심야·야간 운전, 교대 근무, 장시간 연속 운행 중 졸음 예방과 집중력 유지, 피로 회복과 활력 충전이 필요한 운전자를 위한 에너지 드링크.",
+      "product_name": "박카스 D",
+      "category": "피로회복제",
+      "price": 1000,
+      "image_url": "/static/ads/images/ad_001_energy_drink.jpg",
+      "video_url": "",
+      "ad_copy_hint": "늦은 밤 운행 피로 해소와 졸음 예방 활력 충전",
+      "fallback_tts_template": "늦은 시간까지 운행하느라 고생 많으세요. 박카스 한 병으로 피로를 풀어보세요."
+    },
+    {
+      "id": "ad_002",
+      "search_document": "하루 온팩 손난로 핫팩. 겨울 한파, 영하의 추운 날씨, 눈 오는 날 새벽·야외 이동 시 손과 몸을 따뜻하게 녹여주는 방한·보온 계절용품.",
+      "product_name": "하루 온팩 핫팩",
+      "category": "계절용품",
+      "price": 1500,
+      "image_url": "/static/ads/images/ad_002_hotpack.jpg",
+      "video_url": "",
+      "ad_copy_hint": "영하 한파와 추운 날씨 속 손끝까지 따뜻한 보온",
+      "fallback_tts_template": "날씨가 많이 춥습니다. 따뜻한 하루 온팩 핫팩 하나로 체온을 챙겨보세요."
+    },
+    {
+      "id": "ad_003",
+      "search_document": "불스원 레인OK 유리 발수코팅제. 비 오는 날, 폭우, 소나기, 장마철 빗길 주행 시 앞유리 빗물을 빠르게 튕겨내어 선명한 전방 시야와 안전 운전을 돕는 차량용품.",
+      "product_name": "레인OK 발수코팅제",
+      "category": "차량용품",
+      "price": 8900,
+      "image_url": "/static/ads/images/ad_003_rain_repellent.jpg",
+      "video_url": "",
+      "ad_copy_hint": "빗길 주행 시 선명한 시야 확보와 안전 운전 필수템",
+      "fallback_tts_template": "비가 내리는 날엔 시야 확보가 중요합니다. 레인OK 발수코팅제로 안전하게 운전하세요."
+    },
+    {
+      "id": "ad_004",
+      "search_document": "프리미엄 아메리카노 캔커피 HOT. 쌀쌀한 오전·아침 출근길, 외근 및 업무 이동 중 기분 전환과 따뜻한 여유를 더해주는 모닝 커피 음료.",
+      "product_name": "프리미엄 아메리카노 HOT",
+      "category": "음료",
+      "price": 2200,
+      "image_url": "/static/ads/images/ad_004_hot_coffee.jpg",
+      "video_url": "",
+      "ad_copy_hint": "출근길과 오전 운전에 향긋한 여유를 더하는 따뜻한 아메리카노",
+      "fallback_tts_template": "상쾌한 하루 시작하세요. 따뜻한 아메리카노 한 캔으로 여유를 채워보세요."
+    },
+    {
+      "id": "ad_005",
+      "search_document": "아이스 이온음료 500ml. 무더운 여름 오후, 폭염, 30도 이상 맑고 더운 날씨, 야외 활동과 장시간 이동으로 빠른 갈증 해소와 수분 보충이 필요한 운전자를 위한 시원한 청량 음료.",
+      "product_name": "아이스 이온음료",
+      "category": "음료",
+      "price": 2000,
+      "image_url": "/static/ads/images/ad_005_ion_drink.jpg",
+      "video_url": "",
+      "ad_copy_hint": "무더운 날씨 빠른 수분 보충과 짜릿한 청량감",
+      "fallback_tts_template": "더운 날씨에 운전하시느라 고생 많으세요. 시원한 아이스 이온음료로 갈증을 풀어보세요."
+    },
+    {
+      "id": "ad_006",
+      "search_document": "불스원샷 프리미엄 연료첨가제. 고속도로 장거리 드라이브, 고출력 주행, 엔진 출력 향상과 연비 개선, 엔진 내부 카본 세정 등 간편한 차량 컨디션 관리를 위한 차량관리 용품.",
+      "product_name": "불스원샷 연료첨가제",
+      "category": "차량관리",
+      "price": 15900,
+      "image_url": "/static/ads/images/ad_006_fuel_additive.jpg",
+      "video_url": "",
+      "ad_copy_hint": "강력한 엔진 세정과 부드러운 주행 퍼포먼스 유지",
+      "fallback_tts_template": "주유와 함께 엔진 관리도 챙겨보세요. 불스원샷으로 더 힘찬 주행을 느껴보세요."
+    },
+    {
+      "id": "ad_007",
+      "search_document": "차량용 멀티 케어팩 (생수, 물티슈, 손소독제 세트). 주말 나들이, 캠핑·레저 여행, 장거리 외출 및 현장 이동 중 손쉽게 수분과 청결·위생을 챙길 수 있는 생활 편의 세트.",
+      "product_name": "차량용 멀티 케어팩",
+      "category": "생활/편의",
+      "price": 4500,
+      "image_url": "/static/ads/images/ad_007_family_kit.jpg",
+      "video_url": "",
+      "ad_copy_hint": "나들이와 야외 이동 중에도 깔끔하고 든든한 생수·위생 세트",
+      "fallback_tts_template": "이동 중 필요한 생수와 물티슈를 한 번에! 차량용 멀티 케어팩을 준비해 보세요."
+    },
+    {
+      "id": "ad_008",
+      "search_document": "에탄올 워셔액 1.8L. 안개, 미세먼지, 흐린 날씨, 눈·비 온 뒤 흙탕물과 먼지로 오염된 앞유리를 깨끗하게 세정해 안전한 시야를 확보해 주는 유리 세정 워셔액.",
+      "product_name": "에탄올 워셔액 1.8L",
+      "category": "차량용품",
+      "price": 3500,
+      "image_url": "/static/ads/images/ad_008_washer_fluid.jpg",
+      "video_url": "",
+      "ad_copy_hint": "안개·미세먼지와 앞유리 오염을 깔끔하게 닦아내는 안전 시야 관리",
+      "fallback_tts_template": "앞유리가 뿌옇다면 주유 중 에탄올 워셔액으로 깨끗한 시야를 챙겨보세요."
+    }
+  ]
+}

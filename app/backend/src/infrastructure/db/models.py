@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, Computed, DateTime, Enum, Float, ForeignKey, Integer, SmallInteger, String
+from sqlalchemy import Boolean, Computed, DateTime, Enum, Float, ForeignKey, Integer, SmallInteger, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from src.domain.car.value_objects import FuelType
@@ -111,3 +111,21 @@ class AlertModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, comment="호출 일시")
     acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="관리자 확인 일시")
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="처리 완료 일시")
+
+
+class AdProductModel(Base):
+    """맞춤형 광고 상품 카탈로그 원본 (MySQL Source of Truth)."""
+
+    __tablename__ = "ad_product"
+
+    id: Mapped[str] = mapped_column(String(100), primary_key=True, comment="광고 상품 고유 ID")
+    product_name: Mapped[str] = mapped_column(String(200), nullable=False, comment="상품명")
+    category: Mapped[str] = mapped_column(String(100), nullable=False, default="", comment="카테고리")
+    price: Mapped[int] = mapped_column(Integer, nullable=False, default=0, comment="가격(원)")
+    search_document: Mapped[str] = mapped_column(Text, nullable=False, comment="벡터 임베딩용 상품 설명 문서")
+    image_url: Mapped[str] = mapped_column(String(500), nullable=False, default="", comment="웹 UI 표시용 이미지 URL")
+    video_url: Mapped[str] = mapped_column(String(500), nullable=False, default="", comment="웹 UI 표시용 동영상 URL")
+    ad_copy_hint: Mapped[str] = mapped_column(String(500), nullable=False, default="", comment="TTS 멘트 소구 포인트")
+    fallback_tts_template: Mapped[str] = mapped_column(String(500), nullable=False, default="", comment="폴백 TTS 문구")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="1", index=True, comment="판매·노출 여부")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, comment="최종 수정 일시")
