@@ -177,7 +177,7 @@ cd ~/workspace/Robo_Shot/app/backend
 ```
 주요 광고 관련 테스트 파일:
 - `tests/test_ad_recommendation.py` — 컨텍스트·임베딩·ChromaDB·API 라우터 테스트
-- `tests/test_langgraph_agents.py` — LangGraph Supervisor / `AdSubgraph` / `OrderSubgraph` 테스트
+- `tests/test_langgraph_agents.py` — LangGraph Supervisor / `ad_agent` / `order_agent` 테스트
 - `tests/test_ad_catalog_db_sync.py` — MySQL `ad_product` 원본 시드·동기화·품절 필터·DB 장애 폴백 테스트
 
 ### 프론트엔드 단위 테스트

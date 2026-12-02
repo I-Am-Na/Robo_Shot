@@ -123,11 +123,11 @@ class AdRecommendationService:
         self._analysis_timeout = analysis_timeout_seconds
         self._tts_timeout = tts_timeout_seconds
         self._tasks: dict[str, asyncio.Task[AdRecommendation]] = {}
-        from src.application.agents.ad_subgraph import build_ad_subgraph
+        from src.application.agents.ad_agent import build_ad_agent_runner
         from src.application.agents.supervisor import EVENT_CAR_ENTERED, build_supervisor_graph
 
         self._event_car_entered = EVENT_CAR_ENTERED
-        self._ad_graph = build_ad_subgraph(
+        self._ad_agent = build_ad_agent_runner(
             context_service=context_service,
             store=store,
             llm=llm,
@@ -136,11 +136,11 @@ class AdRecommendationService:
             analysis_timeout_seconds=analysis_timeout_seconds,
             tts_timeout_seconds=tts_timeout_seconds,
         )
-        self._supervisor = supervisor or build_supervisor_graph(ad_graph=self._ad_graph)
+        self._supervisor = supervisor or build_supervisor_graph(ad_agent=self._ad_agent)
 
     @property
-    def ad_graph(self):
-        return self._ad_graph
+    def ad_agent(self):
+        return self._ad_agent
 
     @property
     def supervisor_graph(self):

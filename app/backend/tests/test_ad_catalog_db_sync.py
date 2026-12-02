@@ -10,7 +10,7 @@ import pytest
 from src.application.ad.catalog_service import AdCatalogService
 from src.application.ad.context_service import ContextService
 from src.application.ad.ports import WeatherReading
-from src.application.agents.ad_subgraph import build_ad_subgraph
+from src.application.agents.ad_agent import build_ad_agent_runner
 from src.domain.ad.repositories import AdProductRepository
 from src.domain.ad.value_objects import AdItem, EnvironmentContext, MatchedAd, SituationAnalysis
 
@@ -154,7 +154,7 @@ async def test_seed_if_empty_is_idempotent_and_syncs_to_chroma():
 
 
 @pytest.mark.asyncio
-async def test_ad_subgraph_hydrates_fresh_price_and_filters_inactive_from_db():
+async def test_ad_agent_hydrates_fresh_price_and_filters_inactive_from_db():
     now = datetime(2026, 12, 2, 16, 0, 0)
     repo = _InMemoryAdProductRepo()
     # ChromaDB에는 옛날 가격(1000원)과 비활성화될 상품(ad_001)이 먼저 들어있는 상황
@@ -172,7 +172,7 @@ async def test_ad_subgraph_hydrates_fresh_price_and_filters_inactive_from_db():
 
     catalog_svc = AdCatalogService(uow_factory=uow_factory, store=store, clock=lambda: now, seed_path=None)
     ctx_svc = ContextService(weather_client=_FakeWeatherClient(), clock=lambda: now)
-    graph = build_ad_subgraph(
+    ad_agent = build_ad_agent_runner(
         context_service=ctx_svc,
         store=store,
         llm=_FakeLLM(),
@@ -180,7 +180,7 @@ async def test_ad_subgraph_hydrates_fresh_price_and_filters_inactive_from_db():
         catalog_service=catalog_svc,
     )
 
-    out = await graph.ainvoke(
+    rec = await ad_agent(
         {
             "session_id": "s1",
             "image_bytes": None,
@@ -191,7 +191,6 @@ async def test_ad_subgraph_hydrates_fresh_price_and_filters_inactive_from_db():
             "created_at": now,
         }
     )
-    rec = out["recommendation"]
     assert rec.status == "completed"
     assert rec.matched_ad is not None
     # 품절(ad_001)은 제외되고, 최신 가격(2300원)의 ad_002가 선택되어야 함
