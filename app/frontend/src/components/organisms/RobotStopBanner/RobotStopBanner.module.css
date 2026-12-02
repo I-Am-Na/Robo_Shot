@@ -52,3 +52,13 @@
     align-items: stretch;
   }
 }
+
+/* 로봇 연결 끊김: 정지 명령이 닿지 않음 */
+.offline {
+  margin-top: var(--space-1);
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  background: var(--color-danger);
+  color: #fff;
+  font-size: var(--font-size-md);
+}

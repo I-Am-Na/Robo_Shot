@@ -141,3 +141,13 @@ export interface RobotStop {
 export interface RobotStopResponse extends BaseResponse {
   stop: RobotStop | null;
 }
+
+/** 로봇 연결: 로봇 PC가 마지막으로 GET /robot/task 를 부른 지 얼마나 됐는지 */
+export interface RobotLinkResponse extends BaseResponse {
+  /** connected | lost(끊김) | never(서버가 켜진 뒤 한 번도 안 옴) */
+  message: 'connected' | 'lost' | 'never';
+  connected: boolean;
+  last_seen_at: string | null;
+  seconds_since: number | null;
+  timeout_seconds: number;
+}

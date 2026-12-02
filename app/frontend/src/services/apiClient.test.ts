@@ -30,3 +30,27 @@ describe('request', () => {
     await expect(request('/line/1')).rejects.toBeInstanceOf(ApiError);
   });
 });
+
+describe('connection tracking', () => {
+  it('marks ok on answers (even 4xx) and fail on network errors or 5xx', async () => {
+    const { useConnectionStore } = await import('@/stores/useConnectionStore');
+    const { request } = await import('./apiClient');
+    useConnectionStore.setState({ okAt: null, failAt: null });
+    const reply = (status: number) => new Response(JSON.stringify({ success: status < 400, message: '' }), { status });
+
+    vi.stubGlobal('fetch', vi.fn(async () => reply(404)));
+    await request('/x').catch(() => undefined);
+    expect(useConnectionStore.getState().okAt).not.toBeNull();
+    expect(useConnectionStore.getState().failAt).toBeNull();
+
+    vi.stubGlobal('fetch', vi.fn(async () => reply(500)));
+    await request('/x').catch(() => undefined);
+    expect(useConnectionStore.getState().failAt).not.toBeNull();
+
+    useConnectionStore.setState({ failAt: null });
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('down'); }));
+    await request('/x').catch(() => undefined);
+    expect(useConnectionStore.getState().failAt).not.toBeNull();
+    vi.unstubAllGlobals();
+  });
+});
