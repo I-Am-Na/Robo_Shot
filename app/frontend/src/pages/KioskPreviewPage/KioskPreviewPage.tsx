@@ -39,7 +39,7 @@ const SAMPLES: Record<string, { step: number; mode?: 'normal' | 'hold' | 'stop';
   },
   payment: {
     step: 2,
-    body: <PaymentPanel lineNum={2} order={{ fuelType: '휘발유', amount: 150000 }} paymentUrl="http://localhost:5173/pay?car=12가3456" onChangeOrder={noop} showDevLink />,
+    body: <PaymentPanel lineNum={2} order={{ fuelType: '휘발유', amount: 150000 }} paymentUrl="http://localhost:5173/pay?car=12가3456" expiresAt={Date.now() + 102_000} onChangeOrder={noop} showDevLink />,
   },
   connecting: { step: 3, body: <FuelingPanel stage="connecting" isLine robotStep={null} robotStepCount={11} amount={50000} fuelType="휘발유" /> },
   fueling: {

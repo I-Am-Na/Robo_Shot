@@ -13,6 +13,7 @@ from src.application.car.dto import (
 from src.application.unit_of_work import UnitOfWork
 from src.domain.car.entities import Car
 from src.domain.car.exceptions import CarNotFoundError
+from src.domain.payment.exceptions import PaymentExpiredError
 from src.domain.car.value_objects import BUSY_STATUSES, STATUS_PAID, STATUS_READY, STATUS_WAITING, FuelType
 from src.domain.payment.entities import Payment
 
@@ -217,7 +218,12 @@ class PayUseCase:
         self._clock = clock
         self._lock = queue_lock
 
-    async def execute(self, car_num: str, fuel_type: FuelType, amount: int) -> None:
+    async def execute(
+        self, car_num: str, fuel_type: FuelType, amount: int, expires_at: datetime | None = None
+    ) -> None:
+        """expires_at: 결제 QR 제한시간 (키오스크가 QR을 띄울 때 정함). 지났으면 PaymentExpiredError."""
+        if expires_at is not None and self._clock() > expires_at:
+            raise PaymentExpiredError(car_num, expires_at)
         async with self._lock:
             try:
                 car = await self._uow.cars.find_by_car_num(car_num)

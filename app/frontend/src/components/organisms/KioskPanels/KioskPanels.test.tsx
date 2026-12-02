@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { DonePanel } from './DonePanel';
 import { EmergencyPanel } from './EmergencyPanel';
 import { FuelingPanel } from './FuelingPanel';
 import { OrderPanel } from './OrderPanel';
+import { PaymentPanel } from './PaymentPanel';
 import { doorFor, poseFor } from './robotSteps';
 
 describe('robot step → scene', () => {
@@ -117,5 +118,27 @@ describe('OrderPanel', () => {
     render(<OrderPanel {...props} canListen lastFuel={null} phase="retry" error="유종을 알아듣지 못했습니다" onSubmitOrder={vi.fn()} />);
     expect(screen.getByText('유종을 알아듣지 못했습니다')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '다시 말하기' })).toBeEnabled();
+  });
+});
+
+describe('PaymentPanel time limit', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const panel = (expiresAt: number) => (
+    <PaymentPanel lineNum={1} order={{ fuelType: '휘발유', amount: 50000 }} paymentUrl="http://x/pay" expiresAt={expiresAt} onChangeOrder={vi.fn()} />
+  );
+
+  it('counts down and warns in the last 30 seconds', () => {
+    render(panel(Date.now() + 120_000));
+    expect(screen.getByRole('timer')).toHaveTextContent('2:00 안에 결제해 주세요');
+    act(() => vi.advanceTimersByTime(95_000));
+    expect(screen.getByRole('timer')).toHaveTextContent('0:25');
+    expect(screen.getByRole('timer').className).toMatch(/Urgent/);
+  });
+
+  it('says it is going back when time is up', () => {
+    render(panel(Date.now() + 1000));
+    act(() => vi.advanceTimersByTime(1500));
+    expect(screen.getByRole('timer')).toHaveTextContent('결제 시간이 지났습니다');
   });
 });
