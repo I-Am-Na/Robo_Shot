@@ -17,6 +17,7 @@ from datetime import datetime
 import logging
 from typing import Any
 
+from src.application.ad.catalog_service import AdCatalogService
 from src.application.ad.context_service import ContextService
 from src.application.ad.ports import AdRecommendationLLM, AdVectorStore
 from src.domain.ad.context_rules import resolve_fallback_tts
@@ -108,6 +109,7 @@ class AdRecommendationService:
         llm: AdRecommendationLLM | None,
         clock: Callable[[], datetime],
         sessions: AdSessionStore | None = None,
+        catalog_service: AdCatalogService | None = None,
         analysis_timeout_seconds: float = 10.0,
         tts_timeout_seconds: float = 4.0,
         supervisor: Any | None = None,
@@ -117,6 +119,7 @@ class AdRecommendationService:
         self._llm = llm
         self._clock = clock
         self._sessions = sessions or AdSessionStore()
+        self._catalog_service = catalog_service
         self._analysis_timeout = analysis_timeout_seconds
         self._tts_timeout = tts_timeout_seconds
         self._tasks: dict[str, asyncio.Task[AdRecommendation]] = {}
@@ -129,6 +132,7 @@ class AdRecommendationService:
             store=store,
             llm=llm,
             clock=clock,
+            catalog_service=catalog_service,
             analysis_timeout_seconds=analysis_timeout_seconds,
             tts_timeout_seconds=tts_timeout_seconds,
         )

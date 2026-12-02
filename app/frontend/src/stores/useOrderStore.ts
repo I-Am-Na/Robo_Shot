@@ -90,6 +90,109 @@ function clearPaymentTimer() {
   paymentTimer = null;
 }
 
+/** 대시보드 탭 ↔ 키오스크 새 창(/kiosk/1) 간 결제 QR 상태 동기화용 localStorage 키 */
+const ACTIVE_QR_KEY = 'robo-shot:active-qr';
+/** 두 탭(관제창·키오스크)에서 음성이 동시에 켜져도 한 탭만 마이크를 쓰도록 막는 락 */
+const VOICE_LOCK_KEY = 'robo-shot:voice-lock';
+const VOICE_LOCK_TTL_MS = 30_000;
+const TAB_ID = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+interface VoiceLock {
+  tabId: string;
+  carNum: string;
+  expiresAt: number;
+}
+
+function tryAcquireVoiceLock(carNum: string): boolean {
+  if (typeof localStorage === 'undefined') return true;
+  try {
+    const raw = localStorage.getItem(VOICE_LOCK_KEY);
+    if (raw) {
+      const existing = JSON.parse(raw) as Partial<VoiceLock>;
+      if (
+        existing.carNum === carNum &&
+        existing.tabId &&
+        existing.tabId !== TAB_ID &&
+        typeof existing.expiresAt === 'number' &&
+        existing.expiresAt > Date.now()
+      ) {
+        return false;
+      }
+    }
+    const lock: VoiceLock = { tabId: TAB_ID, carNum, expiresAt: Date.now() + VOICE_LOCK_TTL_MS };
+    localStorage.setItem(VOICE_LOCK_KEY, JSON.stringify(lock));
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function releaseVoiceLock() {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const raw = localStorage.getItem(VOICE_LOCK_KEY);
+    if (!raw) return;
+    const existing = JSON.parse(raw) as Partial<VoiceLock>;
+    if (existing.tabId === TAB_ID) localStorage.removeItem(VOICE_LOCK_KEY);
+  } catch {
+    // 무시
+  }
+}
+
+interface StoredQr {
+  carNum: string;
+  order: ParsedOrder;
+  paymentUrl: string;
+  paymentExpiresAt: number;
+}
+
+function readAnyStoredQr(): StoredQr | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(ACTIVE_QR_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredQr>;
+    if (
+      typeof parsed.carNum !== 'string' ||
+      !parsed.carNum ||
+      !parsed.order ||
+      typeof parsed.paymentUrl !== 'string' ||
+      typeof parsed.paymentExpiresAt !== 'number'
+    ) {
+      return null;
+    }
+    if (parsed.paymentExpiresAt + PAYMENT_GRACE_MS <= Date.now()) {
+      localStorage.removeItem(ACTIVE_QR_KEY);
+      return null;
+    }
+    return parsed as StoredQr;
+  } catch {
+    return null;
+  }
+}
+
+function readStoredQr(carNum: string | null): StoredQr | null {
+  if (!carNum) return null;
+  const parsed = readAnyStoredQr();
+  return parsed && parsed.carNum === carNum ? parsed : null;
+}
+
+function writeStoredQr(qr: StoredQr | null, expectedCarNum?: string | null) {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    if (qr) {
+      localStorage.setItem(ACTIVE_QR_KEY, JSON.stringify(qr));
+    } else if (!expectedCarNum) {
+      localStorage.removeItem(ACTIVE_QR_KEY);
+    } else {
+      const current = readStoredQr(expectedCarNum);
+      if (current) localStorage.removeItem(ACTIVE_QR_KEY);
+    }
+  } catch {
+    // 스토리지 접근 불가 환경은 무시
+  }
+}
+
 /** 에이전트 답 읽기: 서버 음성이 있으면 재생, 없으면 브라우저 음성으로 */
 function speakReply(r: Pick<VoiceReply, 'audio_b64' | 'reply_text'>): Promise<void> {
   if (r.audio_b64) return playAudio(r.audio_b64);
@@ -105,6 +208,7 @@ function stopVoice() {
   stopListening();
   cancelRecording();
   stopAudio();
+  releaseVoiceLock();
   conversation += 1;
 }
 
@@ -126,16 +230,30 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     const { carNum, voiceMode } = get();
     clearPaymentTimer();
     stopVoice();
+    writeStoredQr(null, carNum);
     if (voiceMode === 'agent' && carNum) void resetVoiceSession(carNum).catch(() => undefined);
     agentStartedFor = null;
     set({ ...initial });
   },
 
   setCar: (carNum) => {
-    if (get().carNum === carNum) return;
+    const prevCar = get().carNum;
+    if (prevCar === carNum) {
+      if (carNum && get().phase !== 'qr') {
+        const synced = readStoredQr(carNum);
+        if (synced) applyQrState(synced.carNum, synced.order, synced.paymentUrl, synced.paymentExpiresAt, false);
+      }
+      return;
+    }
     clearPaymentTimer();
     stopVoice();
+    if (prevCar && !carNum) writeStoredQr(null, prevCar);
     agentStartedFor = null;
+    const synced = readStoredQr(carNum);
+    if (synced) {
+      applyQrState(synced.carNum, synced.order, synced.paymentUrl, synced.paymentExpiresAt, false);
+      return;
+    }
     set({ carNum, ...initial });
   },
 
@@ -143,6 +261,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     const carNum = get().carNum;
     if (!carNum) return get().phase;
     if (get().voiceMode !== 'agent') return get().listen();
+    if (!tryAcquireVoiceLock(carNum)) return get().phase;
     const id = ++conversation;
     const alive = () => id === conversation && get().carNum === carNum;
 
@@ -158,6 +277,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
 
       let silent = 0;
       for (let turn = 0; turn < MAX_AGENT_TURNS && alive(); turn++) {
+        tryAcquireVoiceLock(carNum); // 턴마다 락 유효시간 갱신
         set({ phase: 'listening', error: null });
         const browserStt = get().voiceIO.stt === 'browser';
         let heard: Blob | string;
@@ -206,12 +326,15 @@ export const useOrderStore = create<OrderState>((set, get) => ({
       if (!alive()) return get().phase;
       set({ phase: 'retry', error: e instanceof Error ? e.message : String(e) });
       return 'retry';
+    } finally {
+      releaseVoiceLock();
     }
   },
 
   listen: async () => {
     const carNum = get().carNum;
     if (!carNum) return get().phase;
+    if (!tryAcquireVoiceLock(carNum)) return get().phase;
     // 듣는 동안 차량 변경·주문 다시 받기·화면 주문이 일어나면 이 결과는 버린다
     const id = conversation;
     const alive = () => id === conversation && get().carNum === carNum;
@@ -224,6 +347,8 @@ export const useOrderStore = create<OrderState>((set, get) => ({
       if (!alive() || e instanceof ListenCanceledError) return get().phase;
       set({ phase: 'retry', error: e instanceof Error ? e.message : String(e) });
       return 'retry';
+    } finally {
+      releaseVoiceLock();
     }
   },
 
@@ -265,21 +390,56 @@ export const useOrderStore = create<OrderState>((set, get) => ({
  * 돌아가는 건 PAYMENT_GRACE_MS 뒤: 마지막 순간 결제가 차량 목록 조회(1.5초)로 화면에 잡힐 시간을 준다.
  * 결제가 되면 차량이 paid 가 되어 화면이 setCar(null)을 부르므로 타이머가 지워진다.
  */
-function showQr(carNum: string, order: ParsedOrder) {
+function applyQrState(
+  carNum: string,
+  order: ParsedOrder,
+  paymentUrl: string,
+  expiresAt: number,
+  persist: boolean,
+) {
   clearPaymentTimer();
-  const expiresAt = Date.now() + PAYMENT_TIMEOUT_MS;
+  stopVoice();
+  agentStartedFor = null;
+  if (persist) {
+    writeStoredQr({ carNum, order, paymentUrl, paymentExpiresAt: expiresAt });
+  }
   useOrderStore.setState({
+    carNum,
     phase: 'qr',
     order,
     paymentExpiresAt: expiresAt,
     paymentExpiredAt: null,
-    paymentUrl: buildPaymentUrl(carNum, order.fuelType, order.amount, expiresAt),
+    paymentUrl,
+    error: null,
   });
+  const remaining = Math.max(0, expiresAt + PAYMENT_GRACE_MS - Date.now());
   paymentTimer = setTimeout(() => {
     paymentTimer = null;
     const s = useOrderStore.getState();
     if (s.phase !== 'qr' || s.carNum !== carNum || s.paymentExpiresAt !== expiresAt) return;
     s.restart();
     useOrderStore.setState({ paymentExpiredAt: Date.now() });
-  }, PAYMENT_TIMEOUT_MS + PAYMENT_GRACE_MS);
+  }, remaining);
+}
+
+function showQr(carNum: string, order: ParsedOrder) {
+  const expiresAt = Date.now() + PAYMENT_TIMEOUT_MS;
+  const paymentUrl = buildPaymentUrl(carNum, order.fuelType, order.amount, expiresAt);
+  applyQrState(carNum, order, paymentUrl, expiresAt, true);
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', releaseVoiceLock);
+  window.addEventListener('storage', (e) => {
+    if (e.key !== ACTIVE_QR_KEY) return;
+    const currentCar = useOrderStore.getState().carNum;
+    const synced = readAnyStoredQr();
+    if (synced && (!currentCar || currentCar === synced.carNum)) {
+      applyQrState(synced.carNum, synced.order, synced.paymentUrl, synced.paymentExpiresAt, false);
+    } else if (!synced && useOrderStore.getState().phase === 'qr') {
+      clearPaymentTimer();
+      stopVoice();
+      useOrderStore.setState({ ...initial });
+    }
+  });
 }

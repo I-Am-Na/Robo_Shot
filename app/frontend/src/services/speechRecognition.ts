@@ -123,6 +123,9 @@ export function listenOnce(opts: ListenOptions = {}): Promise<string> {
       waitSilence(silenceMs); // 말소리가 들어올 때마다 다시 3초 기다림
     };
     recognition.onerror = (e) => {
+      if (e.error === 'no-speech' && !text() && Date.now() - started < startTimeoutMs) {
+        return; // 크롬이 8초 전에 no-speech를 보내도 onend에서 다시 듣도록 둔다
+      }
       if (e.error === 'no-speech' || e.error === 'aborted') return finish(); // 들은 게 있으면 그걸로
       finish(new Error(ERROR_MESSAGES[e.error] ?? `음성 인식 오류: ${e.error}`));
     };
