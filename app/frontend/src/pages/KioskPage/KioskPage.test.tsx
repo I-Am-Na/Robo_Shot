@@ -146,7 +146,7 @@ it('shows the recommended ad inside the right-side AdPanel on line 1', async () 
   expect(await screen.findByText('아이스 아메리카노')).toBeInTheDocument();
   expect(screen.getByRole('img', { name: '아이스 아메리카노' })).toHaveAttribute(
     'src',
-    '/static/ads/images/ad_004_hot_coffee.jpg',
+    '/api/media/product/004_hot_coffee.jpg',
   );
 });
 

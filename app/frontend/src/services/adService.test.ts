@@ -54,8 +54,8 @@ describe('resolveAdMediaUrl', () => {
 
   it('keeps absolute and relative static paths usable', () => {
     expect(resolveAdMediaUrl('https://cdn.example.com/ad.png')).toBe('https://cdn.example.com/ad.png');
-    expect(resolveAdMediaUrl('/static/ads/coffee.jpg')).toBe('/static/ads/coffee.jpg');
-    expect(resolveAdMediaUrl('static/ads/coffee.jpg')).toBe('/static/ads/coffee.jpg');
+    expect(resolveAdMediaUrl('/static/ads/coffee.jpg')).toBe('/api/static/ads/coffee.jpg');
+    expect(resolveAdMediaUrl('static/ads/coffee.jpg')).toBe('/api/static/ads/coffee.jpg');
   });
 });
 

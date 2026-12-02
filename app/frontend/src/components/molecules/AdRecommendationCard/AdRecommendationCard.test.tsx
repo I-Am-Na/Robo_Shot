@@ -66,7 +66,7 @@ describe('AdRecommendationCard', () => {
     expect(screen.getByText(/실리콘 발수 와이퍼를 추천합니다/)).toBeInTheDocument();
 
     const img = screen.getByRole('img', { name: '실리콘 발수 와이퍼' });
-    expect(img).toHaveAttribute('src', '/static/ads/wiper.jpg');
+    expect(img).toHaveAttribute('src', '/api/static/ads/wiper.jpg');
   });
 
   it('prefers video when video_url is set and falls back to image on video error', () => {
@@ -76,11 +76,11 @@ describe('AdRecommendationCard', () => {
     render(<AdRecommendationCard recommendation={rec} />);
     const video = screen.getByLabelText('실리콘 발수 와이퍼');
     expect(video.tagName).toBe('VIDEO');
-    expect(video).toHaveAttribute('src', '/static/ads/wiper.mp4');
-    expect(video).toHaveAttribute('poster', '/static/ads/wiper.jpg');
+    expect(video).toHaveAttribute('src', '/api/static/ads/wiper.mp4');
+    expect(video).toHaveAttribute('poster', '/api/static/ads/wiper.jpg');
 
     fireEvent.error(video);
     const fallbackImg = screen.getByRole('img', { name: '실리콘 발수 와이퍼' });
-    expect(fallbackImg).toHaveAttribute('src', '/static/ads/wiper.jpg');
+    expect(fallbackImg).toHaveAttribute('src', '/api/static/ads/wiper.jpg');
   });
 });

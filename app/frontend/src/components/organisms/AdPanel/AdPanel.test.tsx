@@ -57,7 +57,7 @@ it('renders recommended product image, price, and message inside the ad slot', (
   expect(screen.getByText('오전 · 비 12°C')).toBeInTheDocument();
   expect(screen.getByRole('img', { name: '레인OK 발수코팅제' })).toHaveAttribute(
     'src',
-    '/static/ads/images/ad_003_rain_repellent.jpg',
+    '/api/media/product/003_rain_repellent.jpg',
   );
 });
 

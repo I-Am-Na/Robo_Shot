@@ -14,15 +14,16 @@ export function resolveAdMediaUrl(url: string | null | undefined): string | null
   if (/^(https?:|data:|blob:)/i.test(trimmed)) return trimmed;
 
   const normalizedPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
-  if (/^https?:\/\//i.test(API_BASE_URL)) {
-    try {
-      const origin = new URL(API_BASE_URL).origin;
-      return `${origin}${normalizedPath}`;
-    } catch {
-      return normalizedPath;
-    }
-  }
-  return normalizedPath;
+  const base = API_BASE_URL.replace(/\/+$/, '');
+
+  // /static/ads/images/ad_... 경로는 브라우저 광고 차단 확장(ERR_BLOCKED_BY_CLIENT)에 걸리므로 중립 경로로 변환한다
+  const imgMatch = normalizedPath.match(/^\/static\/ads\/images\/(?:ad_)?(.+)$/i);
+  if (imgMatch) return `${base}/media/product/${imgMatch[1]}`;
+  const vidMatch = normalizedPath.match(/^\/static\/ads\/videos\/(?:ad_)?(.+)$/i);
+  if (vidMatch) return `${base}/media/video/${vidMatch[1]}`;
+
+  if (normalizedPath.startsWith(`${base}/`)) return normalizedPath;
+  return `${base}${normalizedPath}`;
 }
 
 /** 차량 번호 기준 최신 맞춤 광고 추천 결과 조회. 세션이 없으면(404) null 반환 */

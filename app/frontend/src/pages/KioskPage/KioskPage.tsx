@@ -271,6 +271,25 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
     setVoiceReady(true);
   };
 
+  // 맞춤 광고 추천 TTS: 대기·주유 단계에서만(음성 주문과 충돌 방지) 세션당 1회 읽어준다
+  const spokenAd = useRef<string | null>(null);
+  useEffect(() => {
+    if (embedded || !voiceReady) return;
+    if (stage !== 'waiting' && stage !== 'connecting' && stage !== 'fueling') return;
+    if (!adRecommendation) return;
+    if (adRecommendation.status !== 'completed' && adRecommendation.status !== 'fallback') return;
+    const msg = adRecommendation.tts_message.trim();
+    if (!msg) return;
+    const key = `${adRecommendation.session_id}:${adRecommendation.updated_at}`;
+    if (spokenAd.current === key) return;
+    const timer = window.setTimeout(() => {
+      if (!voiceRef.current || spokenAd.current === key) return;
+      spokenAd.current = key;
+      void say(msg);
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [adRecommendation, embedded, stage, voiceReady, say]);
+
   const showToast = (text: string) => {
     setToast(text);
     window.setTimeout(() => setToast(null), 4000);
