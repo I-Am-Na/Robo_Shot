@@ -248,21 +248,22 @@ async def _open_uow():
         yield SqlAlchemyUnitOfWork(session)
 
 
+def _try_get_ad_store():
+    try:
+        return get_ad_store()
+    except Exception:  # noqa: BLE001 - 저장소 초기화 실패 시에도 서버 동작은 유지하고 이후 재시도
+        return None
+
+
 def get_ad_catalog_service():
     """MySQL ad_product 원본 관리 + ChromaDB 단방향 동기화 서비스 싱글톤."""
     global _ad_catalog_service
     if _ad_catalog_service is None:
         from src.application.ad.catalog_service import AdCatalogService
 
-        store = None
-        try:
-            store = get_ad_store()
-        except Exception:  # noqa: BLE001 - 저장소 초기화 실패 시에도 서버 동작은 유지
-            store = None
-
         _ad_catalog_service = AdCatalogService(
             uow_factory=_open_uow,
-            store=store,
+            store_provider=_try_get_ad_store,
             clock=now_local,
         )
     return _ad_catalog_service

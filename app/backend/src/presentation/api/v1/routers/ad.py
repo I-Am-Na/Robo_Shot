@@ -184,20 +184,14 @@ async def clear_ad_context_override(
 @router.post("/catalog/upsert", response_model=AdCatalogUpsertResponse)
 async def upsert_ad_catalog(
     body: AdCatalogUpsertRequest,
-    store: AdVectorStore = Depends(get_ad_store),
     catalog_service: AdCatalogService = Depends(get_ad_catalog_service),
 ):
     """광고 상품 목록을 MySQL 원본(ad_product)에 먼저 커밋한 뒤 ChromaDB에 멱등성 있게 동기화한다."""
     try:
         upserted, total = await catalog_service.upsert_products(body.items)
-    except Exception as db_exc:  # noqa: BLE001 - DB 미연결 테스트 환경 등에서는 벡터 저장소 직접 적재로 폴백
-        logger.warning("MySQL ad_product upsert 실패 → ChromaDB 직접 적재 폴백: %s", db_exc)
-        try:
-            upserted = await asyncio.to_thread(store.upsert_ads, body.items)
-            total = await asyncio.to_thread(store.count)
-        except AdStoreError as exc:
-            logger.warning("POST /ads/catalog/upsert failed: %s", exc)
-            return _error(500, str(exc))
+    except Exception as exc:  # noqa: BLE001 - 원본 DB 저장 실패는 성공으로 위장하지 않고 재시도 가능한 오류 반환
+        logger.warning("POST /ads/catalog/upsert failed: %s", exc)
+        return _error(503, f"원본 DB 저장에 실패했습니다. 잠시 후 다시 시도해 주세요: {exc}")
     return AdCatalogUpsertResponse(
         success=True,
         message="upserted",
@@ -215,8 +209,6 @@ async def list_ad_catalog(
     """MySQL 원본(ad_product) 기준 전체 광고 카탈로그를 조회한다 (DB 장애 시 ChromaDB 폴백)."""
     try:
         items = await catalog_service.list_products(active_only=active_only, fallback_store=store)
-        if not items:
-            items = await asyncio.to_thread(store.list_ads)
     except AdStoreError as exc:
         logger.warning("GET /ads/catalog failed: %s", exc)
         return _error(500, str(exc))

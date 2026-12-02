@@ -277,7 +277,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
 
       let silent = 0;
       for (let turn = 0; turn < MAX_AGENT_TURNS && alive(); turn++) {
-        tryAcquireVoiceLock(carNum); // 턴마다 락 유효시간 갱신
+        if (!tryAcquireVoiceLock(carNum)) return get().phase; // 다른 탭이 락을 획득했으면 중복 입력 중단
         set({ phase: 'listening', error: null });
         const browserStt = get().voiceIO.stt === 'browser';
         let heard: Blob | string;

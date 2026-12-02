@@ -31,36 +31,60 @@ class AdCatalogService:
     def __init__(
         self,
         uow_factory: Callable[[], AbstractAsyncContextManager[UnitOfWork]],
-        store: AdVectorStore | None,
-        clock: Callable[[], datetime],
+        store: AdVectorStore | None = None,
+        clock: Callable[[], datetime] = datetime.now,
         seed_path: Path | None = DEFAULT_SEED_PATH,
+        store_provider: Callable[[], AdVectorStore | None] | None = None,
     ) -> None:
         self._uow_factory = uow_factory
         self._store = store
+        self._store_provider = store_provider
         self._clock = clock
         self._seed_path = seed_path
+        self._sync_lock = asyncio.Lock()
+
+    def _resolve_store(self) -> AdVectorStore | None:
+        """최초 저장소 초기화가 실패했더라도 이후 호출에서 재연결을 시도한다."""
+        if self._store is not None:
+            return self._store
+        if self._store_provider is None:
+            return None
+        try:
+            resolved = self._store_provider()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("ChromaDB 저장소 재연결 실패: %s", exc)
+            return None
+        if resolved is not None:
+            self._store = resolved
+        return self._store
 
     async def seed_if_empty(self) -> int:
         """ad_product 테이블이 비어 있을 때만 최초 1회 seed_ads.json을 적재하고 ChromaDB에 동기화한다."""
         if self._seed_path is None or not self._seed_path.is_file():
             return 0
-        async with self._uow_factory() as uow:
-            existing = await uow.ad_products.count(active_only=False)
-            if existing > 0:
-                return 0
-            raw = json.loads(self._seed_path.read_text(encoding="utf-8"))
-            raw_items = raw.get("ads", raw.get("items", [])) if isinstance(raw, dict) else raw
-            seed_items = [AdItem.model_validate(item) for item in raw_items]
-            inserted = await uow.ad_products.upsert_many(seed_items, updated_at=self._clock())
-            await uow.commit()
+        async with self._sync_lock:
+            async with self._uow_factory() as uow:
+                existing = await uow.ad_products.count(active_only=False)
+                if existing > 0:
+                    return 0
+                raw = json.loads(self._seed_path.read_text(encoding="utf-8"))
+                raw_items = raw.get("ads", raw.get("items", [])) if isinstance(raw, dict) else raw
+                seed_items = [AdItem.model_validate(item) for item in raw_items]
+                inserted = await uow.ad_products.upsert_many(seed_items, updated_at=self._clock())
+                await uow.commit()
 
-        logger.info("ad_product 초기 시드 %d건 적재 완료 (%s)", inserted, self._seed_path.name)
-        await self.sync_to_vector_store()
-        return inserted
+            logger.info("ad_product 초기 시드 %d건 적재 완료 (%s)", inserted, self._seed_path.name)
+            await self._sync_to_vector_store_locked()
+            return inserted
 
     async def sync_to_vector_store(self) -> tuple[int, int]:
         """MySQL 활성 상품 전체를 ChromaDB에 동기화하고 비활성/삭제된 잔여 ID를 정리한다."""
-        if self._store is None:
+        async with self._sync_lock:
+            return await self._sync_to_vector_store_locked()
+
+    async def _sync_to_vector_store_locked(self) -> tuple[int, int]:
+        store = self._resolve_store()
+        if store is None:
             return 0, 0
 
         async with self._uow_factory() as uow:
@@ -68,13 +92,13 @@ class AdCatalogService:
 
         upserted = 0
         if active_items:
-            upserted = await asyncio.to_thread(self._store.upsert_ads, active_items)
+            upserted = await asyncio.to_thread(store.upsert_ads, active_items)
 
         deleted = 0
-        delete_fn = getattr(self._store, "delete_ads", None)
+        delete_fn = getattr(store, "delete_ads", None)
         if callable(delete_fn):
             active_ids = {item.id for item in active_items}
-            existing_in_chroma = await asyncio.to_thread(self._store.list_ads)
+            existing_in_chroma = await asyncio.to_thread(store.list_ads)
             stale_ids = [item.id for item in existing_in_chroma if item.id not in active_ids]
             if stale_ids:
                 deleted = await asyncio.to_thread(delete_fn, stale_ids)
@@ -83,40 +107,45 @@ class AdCatalogService:
         return upserted, deleted
 
     async def upsert_products(self, items: list[AdItem]) -> tuple[int, int]:
-        """MySQL에 먼저 커밋한 뒤 ChromaDB에 반영한다. 반환값: (upserted_count, total_active_count)."""
-        async with self._uow_factory() as uow:
-            upserted = await uow.ad_products.upsert_many(items, updated_at=self._clock())
-            total = await uow.ad_products.count(active_only=True)
-            await uow.commit()
+        """중복 ID를 제거(마지막 항목 유지)해 MySQL에 먼저 커밋한 뒤 ChromaDB에 반영한다."""
+        deduped = list({item.id: item for item in items}.values())
+        async with self._sync_lock:
+            async with self._uow_factory() as uow:
+                upserted = await uow.ad_products.upsert_many(deduped, updated_at=self._clock())
+                total = await uow.ad_products.count(active_only=True)
+                await uow.commit()
 
-        if self._store is not None and items:
-            try:
-                await asyncio.to_thread(self._store.upsert_ads, items)
-            except Exception as exc:  # noqa: BLE001 - 원본(MySQL) 커밋 후 인덱스 동기화 실패는 로그로 남긴다
-                logger.warning("ChromaDB 증분 동기화 실패 (POST /ads/catalog/sync로 재동기화 가능): %s", exc)
+            store = self._resolve_store()
+            if store is not None and deduped:
+                try:
+                    await asyncio.to_thread(store.upsert_ads, deduped)
+                except Exception as exc:  # noqa: BLE001 - 원본(MySQL) 커밋 후 인덱스 동기화 실패는 로그로 남긴다
+                    logger.warning("ChromaDB 증분 동기화 실패 (POST /ads/catalog/sync로 재동기화 가능): %s", exc)
 
-        return upserted, total
+            return upserted, total
 
     async def set_active(self, ad_id: str, is_active: bool) -> bool:
         """상품의 판매·노출 여부(is_active)를 MySQL에 반영하고 ChromaDB를 동기화한다."""
-        async with self._uow_factory() as uow:
-            updated = await uow.ad_products.set_active(ad_id, is_active, updated_at=self._clock())
-            if not updated:
-                return False
-            refreshed = (await uow.ad_products.get_active_by_ids([ad_id])).get(ad_id) if is_active else None
-            await uow.commit()
+        async with self._sync_lock:
+            async with self._uow_factory() as uow:
+                updated = await uow.ad_products.set_active(ad_id, is_active, updated_at=self._clock())
+                if not updated:
+                    return False
+                refreshed = (await uow.ad_products.get_active_by_ids([ad_id])).get(ad_id) if is_active else None
+                await uow.commit()
 
-        if self._store is not None:
-            try:
-                if is_active and refreshed is not None:
-                    await asyncio.to_thread(self._store.upsert_ads, [refreshed])
-                elif not is_active:
-                    delete_fn = getattr(self._store, "delete_ads", None)
-                    if callable(delete_fn):
-                        await asyncio.to_thread(delete_fn, [ad_id])
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("상품 활성화 변경 후 ChromaDB 동기화 실패 ad_id=%s: %s", ad_id, exc)
-        return True
+            store = self._resolve_store()
+            if store is not None:
+                try:
+                    if is_active and refreshed is not None:
+                        await asyncio.to_thread(store.upsert_ads, [refreshed])
+                    elif not is_active:
+                        delete_fn = getattr(store, "delete_ads", None)
+                        if callable(delete_fn):
+                            await asyncio.to_thread(delete_fn, [ad_id])
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("상품 활성화 변경 후 ChromaDB 동기화 실패 ad_id=%s: %s", ad_id, exc)
+            return True
 
     async def list_products(
         self,
@@ -130,7 +159,7 @@ class AdCatalogService:
                 return await uow.ad_products.list_all(active_only=active_only)
         except Exception as exc:  # noqa: BLE001
             logger.warning("MySQL 상품 목록 조회 실패 → ChromaDB 폴백: %s", exc)
-            target_store = fallback_store or self._store
+            target_store = fallback_store or self._resolve_store()
             if target_store is None:
                 return []
             return await asyncio.to_thread(target_store.list_ads)

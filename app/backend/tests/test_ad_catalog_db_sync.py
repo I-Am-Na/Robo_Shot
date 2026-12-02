@@ -245,3 +245,60 @@ async def test_sync_and_set_active_keep_chroma_in_sync():
     ok = await svc.set_active("ad_001", False)
     assert ok is True
     assert store.count() == 0
+
+
+@pytest.mark.asyncio
+async def test_upsert_deduplicates_duplicate_ids_for_both_db_and_vector_store():
+    now = datetime(2026, 12, 2, 16, 0, 0)
+    repo = _InMemoryAdProductRepo()
+    received_batches: list[list[str]] = []
+
+    class _StrictStore(_FakeVectorStore):
+        def upsert_ads(self, ads: list[AdItem]) -> int:
+            ids = [a.id for a in ads]
+            assert len(ids) == len(set(ids)), "ChromaDB rejects duplicate IDs in a single batch"
+            received_batches.append(ids)
+            return super().upsert_ads(ads)
+
+    store = _StrictStore()
+
+    @asynccontextmanager
+    async def uow_factory():
+        yield _FakeUoW(repo)
+
+    svc = AdCatalogService(uow_factory=uow_factory, store=store, clock=lambda: now, seed_path=None)
+    upserted, total = await svc.upsert_products(
+        [_ad("ad_001", "구버전", 1000), _ad("ad_001", "신버전", 1500), _ad("ad_002", "핫팩", 2000)]
+    )
+    assert upserted == 2
+    assert total == 2
+    assert received_batches == [["ad_001", "ad_002"]]
+    assert (await repo.get_active_by_ids(["ad_001"]))["ad_001"].product_name == "신버전"
+    assert store._ads["ad_001"].product_name == "신버전"
+
+
+@pytest.mark.asyncio
+async def test_store_provider_recovers_after_initial_failure():
+    now = datetime(2026, 12, 2, 16, 0, 0)
+    repo = _InMemoryAdProductRepo()
+    await repo.upsert_many([_ad("ad_001", "박카스 D", 1000)], updated_at=now)
+    store = _FakeVectorStore()
+    attempts = {"n": 0}
+
+    def flaky_provider():
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise RuntimeError("transient chroma init error")
+        return store
+
+    @asynccontextmanager
+    async def uow_factory():
+        yield _FakeUoW(repo)
+
+    svc = AdCatalogService(uow_factory=uow_factory, store_provider=flaky_provider, clock=lambda: now, seed_path=None)
+
+    # 첫 시도 실패 시 예외 없이 (0, 0) 반환
+    assert await svc.sync_to_vector_store() == (0, 0)
+    # 두 번째 시도에서 저장소가 복구되면 같은 서비스 인스턴스에서 정상 동기화됨
+    assert await svc.sync_to_vector_store() == (1, 0)
+    assert store.count() == 1
