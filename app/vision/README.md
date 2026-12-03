@@ -130,3 +130,20 @@ env -u PYTHONPATH PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest -q
 | `OCR 환경 python 이 없습니다` | 설치 2번 (`.venv-ocr`) |
 | `서버 전송 실패 … timed out` | `server_url`, 서버가 켜져 있는지, 다른 PC면 같은 네트워크·`--host 0.0.0.0`·방화벽 |
 | 차가 안 잡힘 / `NO PLATE` 만 뜸 | 번호판이 카메라에 보이게 앞면으로 들어오는지 |
+
+## 구역 손으로 찍기 (자동 찾기가 안 맞을 때)
+
+흰 테이프 자동 찾기가 실패하거나 라인이 테이프와 어긋나면, 화면에서 직접 찍어 `config.json` 에 저장할 수 있습니다.
+
+```bash
+cd app/vision
+env -u PYTHONPATH .venv/bin/python -m robo_shot_vision.pick_zones                       # config 의 source 카메라
+env -u PYTHONPATH .venv/bin/python -m robo_shot_vision.pick_zones --source sample.jpg   # 사진/영상 파일
+```
+
+- 라인마다 테이프 **바깥 모서리 4점**: 뒤-왼 → 뒤-오 → 앞-오 → 앞-왼 (화면 왼쪽위 → 오른쪽위 → 오른쪽아래 → 왼쪽아래), LINE 1 → LINE 2 순서
+- 마우스 왼쪽 클릭 = 점 추가 · `r` = 마지막 점 지우기 · Enter/Space = 저장 · `q`/ESC = 저장 안 하고 끝
+- 회색 선 = 지금 config 좌표, 분홍 선 = 새로 찍은 좌표
+- 저장하면 `cm_lines` 의 `outer` 가 바뀌고 `auto_zones` 가 `false` 가 됩니다 (실행할 때 찍은 좌표를 그대로 사용). 자동 찾기로 돌아가려면 `"auto_zones": true`. 저장해도 자동 찾기를 유지하려면 `--keep-auto`.
+- 웹캠·사진은 실행 해상도와 같은 **1280×720** 이어야 저장됩니다 (다르면 구역이 어긋나므로 거부). 영상 파일은 그 영상의 해상도 그대로 찍습니다.
+- 같은 점을 두 번 찍는 등 사각형이 아니면 저장하지 않고 기존 `config.json` 을 그대로 둡니다.
