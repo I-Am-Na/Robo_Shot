@@ -21,6 +21,12 @@
   <!-- backend:=doosan 일 때만 필요 (DR_init, DSR_ROBOT2, MoveStop) -->
   <exec_depend>dsr_common2</exec_depend>
   <exec_depend>dsr_msgs2</exec_depend>
+  <!-- cap_open 손목 카메라 (realsense2_camera 가 /camera/color/image_raw 발행, ultralytics 는 pip) -->
+  <exec_depend>cv_bridge</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>python3-opencv</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
 

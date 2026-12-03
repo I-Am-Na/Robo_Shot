@@ -121,7 +121,13 @@ class DoosanBackend:
             self.motion.move_joints(self.home_joints, self.velocity * scale, self.acceleration * scale)
         else:
             # TODO(로봇 담당): line_num / fuel_type 별 보정 좌표가 생기면 메서드에 넘기도록 바꾼다.
-            getattr(self.motion, step.key)()
+            try:
+                getattr(self.motion, step.key)()
+            except (RuntimeError, TimeoutError) as e:
+                # 정지 요청으로 멈춰서 생긴 실패(예: 접촉 전에 멈춤)는 STOPPED 로 알린다
+                if should_stop():
+                    raise MotionStopped(f"{step.name} 중 정지 ({e})") from e
+                raise
         if should_stop():
             raise MotionStopped(f"{step.name} 중 정지")
         report("완료", 1.0)
@@ -139,7 +145,8 @@ class DoosanBackend:
 
 
 def make_doosan_backend(node, home_joints: list[float], robot_id: str = "dsr01",
-                        robot_model: str = "m0609") -> DoosanBackend:
+                        robot_model: str = "m0609", vision_model_dir: str = "",
+                        vision_preview: bool = False) -> DoosanBackend:
     """DoosanMotion(robot_motion.py)을 만들어 DoosanBackend 로 감싼다.
 
     robot_motion.robot_session()은 rclpy.init()/shutdown()을 직접 하므로 이 노드 안에서는 쓰지 않고
@@ -194,4 +201,12 @@ def make_doosan_backend(node, home_joints: list[float], robot_id: str = "dsr01",
         ROBOT_MODE_AUTONOMOUS, DR_MV_MOD_REL, get_robot_mode, stop_node,
     )
     node.get_logger().info(f"두산 로봇 연결: {robot_id}/{robot_model}")
+
+    # 캡 손잡이 비전 (cap_open). 모델은 첫 사용 때 불러온다. 만들지 못해도 다른 단계는 쓸 수 있다.
+    try:
+        from robo_shot_bridge.cap_vision import CapHandleVision
+
+        motion.cap_vision = CapHandleVision(robot_id, vision_model_dir, preview=vision_preview)
+    except Exception as e:  # noqa: BLE001 - 카메라 쪽 문제로 노드 전체가 죽지 않게
+        node.get_logger().warn(f"캡 손잡이 비전을 켜지 못했습니다 (cap_open 불가): {e}")
     return DoosanBackend(motion, home_joints, gate=gate)

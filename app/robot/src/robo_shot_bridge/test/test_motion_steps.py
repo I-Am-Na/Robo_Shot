@@ -86,7 +86,7 @@ def test_after_full_cycle_closed_cover_blocks_cap_open():
 
 def test_reverse_motions_clear_what_they_undo():
     st = MotionState()
-    for key in ("cover_open", "cap_open", "cap_store", "pump_pick", "pump_fuel", "dispense", "pump_place"):
+    for key in ("cover_open", "cap_open", "cap_store", "pump_pick", "pump_fuel", "dispense", "pump_store"):
         st.finish(STEP_BY_KEY[key])
     with pytest.raises(OrderError):  # 노즐을 반납했으니 다시 주유(dispense)할 수 없음
         st.check(STEP_BY_KEY["dispense"])

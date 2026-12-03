@@ -14,7 +14,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "action/PumpPick.action"
   "action/PumpFuel.action"
   "action/Dispense.action"
-  "action/PumpPlace.action"
+  "action/PumpStore.action"
   "action/CapPick.action"
   "action/CapClose.action"
   "action/CoverClose.action"

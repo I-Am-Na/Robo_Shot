@@ -148,7 +148,7 @@ class FuelingSequencer(Node):
                     self._state.holding = res.holding
                 if step.key == "dispense":
                     result.dispensed_amount, result.dispensed_liters = res.dispensed_amount, res.dispensed_liters
-                elif step.key == "pump_place":
+                elif step.key == "pump_store":
                     result.nozzle_returned = True
                 elif step.key == "cover_close":
                     result.port_closed = True

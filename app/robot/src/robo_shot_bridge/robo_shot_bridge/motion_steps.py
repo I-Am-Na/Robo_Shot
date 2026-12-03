@@ -37,9 +37,9 @@ STEPS: tuple[Step, ...] = (
     Step(4, "pump_pick", "노즐 집기", "PumpPick", ("cap_store",), EMPTY, NOZZLE, uses_fuel=True),
     Step(5, "pump_fuel", "노즐 넣기", "PumpFuel", ("pump_pick",), NOZZLE, NOZZLE, uses_line=True),
     Step(6, "dispense", "주유", "Dispense", ("pump_fuel",), NOZZLE, NOZZLE, uses_fuel=True),
-    Step(7, "pump_place", "노즐 반납", "PumpPlace", ("pump_fuel",), NOZZLE, EMPTY, uses_line=True, uses_fuel=True,
+    Step(7, "pump_store", "노즐 반납", "PumpStore", ("pump_fuel",), NOZZLE, EMPTY, uses_line=True, uses_fuel=True,
          clears=("pump_pick", "pump_fuel", "dispense")),
-    Step(8, "cap_pick", "캡 집기", "CapPick", ("pump_place",), EMPTY, CAP, clears=("cap_store",)),
+    Step(8, "cap_pick", "캡 집기", "CapPick", ("pump_store",), EMPTY, CAP, clears=("cap_store",)),
     Step(9, "cap_close", "캡 닫기", "CapClose", ("cap_pick",), CAP, EMPTY, uses_line=True,
          clears=("cap_open", "cap_pick")),
     Step(10, "cover_close", "커버 닫기", "CoverClose", ("cap_close",), EMPTY, EMPTY, uses_line=True,
@@ -87,7 +87,7 @@ class MotionState:
 
     @property
     def nozzle_returned(self) -> bool:
-        return "pump_place" in self.done
+        return "pump_store" in self.done
 
     @property
     def port_closed(self) -> bool:
