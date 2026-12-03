@@ -150,6 +150,46 @@ it('shows the recommended ad inside the right-side AdPanel on line 1', async () 
   );
 });
 
+it('does not show the recommended ad while the car is only waiting, on line 2 too', async () => {
+  cars = [
+    car({ status: 'paid', line_num: 1, car_num: '11가1111' }),
+    car({ status: 'waiting', line_num: 2, car_num: '22가2222' }),
+  ];
+  adRec = {
+    session_id: '22가2222', car_num: '22가2222', line_num: 2, status: 'completed',
+    context: null, analysis: null,
+    matched_ad: {
+      ad: {
+        id: 'ad-coffee', search_document: '아이스 아메리카노', product_name: '아이스 아메리카노', category: '음료',
+        price: 3000, image_url: '/static/ads/images/ad_004_hot_coffee.jpg', video_url: '',
+        ad_copy_hint: '시원한 커피', fallback_tts_template: '',
+      },
+      distance: 0.1,
+      similarity: 0.9,
+    },
+    candidates: [], tts_message: '커피 어떠세요?', used_fallback_tts: false, error: null,
+    created_at: now(), updated_at: now(),
+  };
+  const waiting = render(
+    <MemoryRouter initialEntries={['/kiosk/2']}>
+      <Routes><Route path="/kiosk/:line" element={<KioskPage />} /></Routes>
+    </MemoryRouter>,
+  );
+  await tick();
+  expect(screen.getByRole('complementary', { name: '광고 영역' })).toBeInTheDocument();
+  expect(screen.queryByText('아이스 아메리카노')).not.toBeInTheDocument(); // 대기 중에는 광고 안 함
+  waiting.unmount();
+
+  cars = [car({ status: 'paid', line_num: 2, car_num: '22가2222' })]; // 결제 → 주유 시작
+  render(
+    <MemoryRouter initialEntries={['/kiosk/2']}>
+      <Routes><Route path="/kiosk/:line" element={<KioskPage />} /></Routes>
+    </MemoryRouter>,
+  );
+  await tick();
+  expect(await screen.findByText('아이스 아메리카노')).toBeInTheDocument();
+});
+
 it('shows the offline banner when the server stops answering, only in the real window', async () => {
   const { useConnectionStore } = await import('@/stores/useConnectionStore');
   useConnectionStore.setState({ okAt: Date.now(), failAt: null });
@@ -172,7 +212,7 @@ it('shows the offline banner when the server stops answering, only in the real w
   expect(screen.queryByText(/서버와 연결이 끊겼습니다/)).not.toBeInTheDocument();
 });
 
-it('shows the ad area only in the line 1 window, not in line 2 or the dashboard preview', async () => {
+it('shows the ad area in the line 1 and 2 windows, not in the dashboard preview', async () => {
   const { unmount } = render(
     <MemoryRouter initialEntries={['/kiosk/1']}>
       <Routes><Route path="/kiosk/:line" element={<KioskPage />} /></Routes>
@@ -188,7 +228,7 @@ it('shows the ad area only in the line 1 window, not in line 2 or the dashboard 
     </MemoryRouter>,
   );
   await tick();
-  expect(screen.queryByRole('complementary', { name: '광고 영역' })).not.toBeInTheDocument();
+  expect(screen.getByRole('complementary', { name: '광고 영역' })).toBeInTheDocument();
   second.unmount();
 
   render(<MemoryRouter><KioskPage line={1} embedded /></MemoryRouter>);
