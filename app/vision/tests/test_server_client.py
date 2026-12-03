@@ -69,3 +69,19 @@ def test_send_left_calls_leave_endpoint(client):
 def test_send_new_calls_put_car(client):
     client.send(Report("12가3456", 1, True, "new"))
     assert FakeServer.calls[-1] == ("/car", {"car_num": "12가3456", "is_line": True, "line_num": 1})
+
+
+def test_visit_sends_snapshot_and_car_bbox(client):
+    import base64
+
+    jpg = b"\xff\xd8fake-jpeg\xff\xd9"
+    client.visit(Report("12가3456", 1, True, "new", bbox=(10.4, -2.0, 300.6, 200.0), snapshot=jpg))
+    path, body = FakeServer.calls[0]
+    assert path == "/car"
+    assert base64.b64decode(body["snapshot_b64"]) == jpg
+    assert body["car_bbox"] == [10, 0, 301, 200]
+
+
+def test_visit_without_snapshot_sends_no_image_fields(client):
+    client.visit(Report("12가3456", 1, False, "new", bbox=(1, 2, 3, 4)))
+    assert "snapshot_b64" not in FakeServer.calls[0][1] and "car_bbox" not in FakeServer.calls[0][1]
