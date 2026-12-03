@@ -137,3 +137,47 @@ async def test_dev_reset_clears_stops():
     await request.execute(1, None)
     result = await ResetDataUseCase(s.uow).execute("status")
     assert result.robot_stops == 1 and s.uow.robot_stops.items == {}
+
+
+# --- 처리하면 알림도 닫힌다 (키오스크 '관리자에게 알렸습니다'가 남던 문제) ---
+
+from src.application.alert.dto import RaiseAlertInput  # noqa: E402
+from src.application.alert.use_cases import raise_alert  # noqa: E402
+from src.domain.alert.entities import KIND_FAULT, KIND_HELP  # noqa: E402
+
+
+def _active_alerts(s: Station):
+    return [a for a in s.uow.alerts.items.values() if a.is_active]
+
+
+@pytest.mark.asyncio
+async def test_release_resolves_emergency_and_fault_alerts_but_keeps_help():
+    s = await _fueling_station()
+    request, ack, release, _ = _ucs(s)
+    stop = await request.execute(1, "11가1111")  # 1번 라인 emergency 알림
+    await raise_alert(s.uow, s.clock(), RaiseAlertInput(kind=KIND_FAULT, line_num=2, car_num="22가2222", message="실패"))
+    await ack.execute(stop.id, True, "ok")
+
+    await release.execute(stop.id)
+    assert _active_alerts(s) == []  # 긴급·실패 알림 모두 닫힘
+
+
+@pytest.mark.asyncio
+async def test_release_keeps_customer_help_request():
+    s = await _fueling_station()
+    request, ack, release, _ = _ucs(s)
+    stop = await request.execute(1, "11가1111")
+    await raise_alert(s.uow, s.clock(), RaiseAlertInput(kind=KIND_HELP, line_num=2, car_num=None, message="도움"))
+    await release.execute(stop.id)
+    active = _active_alerts(s)
+    assert [(a.kind, a.line_num) for a in active] == [("help", 2)]  # 손님 도움 요청은 사람이 직접 닫는다
+
+
+@pytest.mark.asyncio
+async def test_completing_car_resolves_its_fault_alert_only():
+    s = await _fueling_station()  # 11가1111 paid, 1번 라인
+    await raise_alert(s.uow, s.clock(), RaiseAlertInput(kind=KIND_FAULT, line_num=1, car_num="11가1111", message="실패"))
+    await raise_alert(s.uow, s.clock(), RaiseAlertInput(kind=KIND_FAULT, line_num=2, car_num="99하9999", message="다른 차"))
+
+    await s.complete_uc.execute("11가1111")  # 관리자가 실패 차량을 완료 처리
+    assert [(a.line_num, a.car_num) for a in _active_alerts(s)] == [(2, "99하9999")]

@@ -114,8 +114,10 @@ export function DashboardPage() {
       pollStop();
     }
   };
-  const changeAlert = async (id: number, change: (id: number) => Promise<unknown>) => {
+  const changeAlert = async (id: number, change: (id: number) => Promise<unknown>, hideNow = false) => {
     setAlertBusy(id);
+    // 완료 처리: 서버 응답을 기다리지 않고 카드를 바로 닫는다 (실패하면 다음 조회에서 다시 나타난다)
+    if (hideNow) setAlerts((prev) => prev?.filter((a) => a.id !== id) ?? prev);
     try {
       await change(id);
     } catch {
@@ -279,7 +281,7 @@ export function DashboardPage() {
           now={alertNow}
           busyId={alertBusy}
           onAcknowledge={(id) => void changeAlert(id, acknowledgeAlert)}
-          onResolve={(id) => void changeAlert(id, resolveAlert)}
+          onResolve={(id) => void changeAlert(id, resolveAlert, true)}
         />
         <PriceCard prices={prices} />
       </aside>

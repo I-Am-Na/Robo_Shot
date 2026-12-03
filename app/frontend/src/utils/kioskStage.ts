@@ -37,7 +37,7 @@ export type KioskStage =
 export const STEP_LABELS = ['차량 확인', '결제 승인', '주유구 연결', '주유 중', '연결 해제', '완료'] as const;
 
 /** 완료 화면을 보여주는 시간 (그 뒤엔 정차 안내로 돌아간다) */
-export const DONE_HOLD_MS = 60_000;
+export const DONE_HOLD_MS = 15_000;
 const ACTIVE = ['ready', 'paid', 'waiting'];
 
 export interface StageInput {
