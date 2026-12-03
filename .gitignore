@@ -22,3 +22,10 @@ app/robot/install/
 app/robot/log/
 *.log
 app/backend/data/
+
+# 발표 자료 및 오피스 임시 잠금 파일
+*.pptx
+*.ppt
+*.potx
+.~lock.*#
+~$*.pptx
