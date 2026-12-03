@@ -31,6 +31,7 @@ import time
 from robo_shot_bridge.dispatcher import Dispatcher, StopControl, result_amounts
 from robo_shot_bridge.server_client import RobotTask, ServerClient, ServerError
 from robo_shot_interfaces.action import Fueling
+from robo_shot_interfaces.msg import RobotState
 
 FEEDBACK_MIN_INTERVAL = 0.3
 STEP_COUNT_DONE = Fueling.Goal.STEP_COUNT if hasattr(Fueling.Goal, "STEP_COUNT") else 11
@@ -55,6 +56,8 @@ class ServerBridgeNode(Node):
         self._stop = StopControl()
         self._stop_srv = self.create_client(Trigger, "/robo_shot/robot/stop")
         self._reset_srv = self.create_client(Trigger, "/robo_shot/robot/reset")
+        self._fueling_reset_srv = self.create_client(Trigger, "/robo_shot/fueling/reset")
+        self.create_subscription(RobotState, "/robo_shot/robot/state", self._on_robot_state, 10)
         self._timer = self.create_timer(poll_interval, self._poll)
         self.get_logger().info(f"polling {server_url}/robot/task every {poll_interval}s, action='{action_name}'")
 
@@ -77,6 +80,11 @@ class ServerBridgeNode(Node):
         if task is None or self._dispatcher.busy or self._stop.holding or task.stop:
             return
 
+        if task.start and self._dispatcher.robot_blocked:
+            self.get_logger().error(
+                "로봇이 고장·정지 상태라 새 주유를 보내지 않습니다. 관리자 화면에서 긴급 정지 → 해제로 초기화하세요.",
+                throttle_duration_sec=30.0,
+            )
         if task.start and task.car_num in self._dispatcher.failed_cars:
             self.get_logger().error(
                 f"{task.car_num} 은(는) 주유에 실패한 차량이라 자동으로 다시 시작하지 않습니다.",
@@ -184,9 +192,35 @@ class ServerBridgeNode(Node):
         self._stop.on_reset_result(token, reset_id, ok)
         if ok:
             self.get_logger().info(f"관리자 해제 #{reset_id} → 로봇 정지 해제: {msg}")
+            self._reset_fueling_node()
             self._ack_reset(reset_id)
         else:
             self.get_logger().warn(f"로봇 정지 해제 거절 (다음 polling 에서 다시): {msg}", throttle_duration_sec=5.0)
+
+    def _reset_fueling_node(self) -> None:
+        """주유 순서 노드의 고장·정지 상태도 푼다 (결과는 /robo_shot/robot/state 로 확인된다)."""
+        if not self._fueling_reset_srv.service_is_ready():
+            self.get_logger().warn("/robo_shot/fueling/reset 서비스가 없습니다. 주유 순서 노드 상태는 그대로입니다.")
+            return
+        future = self._fueling_reset_srv.call_async(Trigger.Request())
+
+        def done(f) -> None:
+            try:
+                res = f.result()
+                ok, msg = bool(res.success), res.message
+            except Exception as e:  # noqa: BLE001
+                ok, msg = False, str(e)
+            (self.get_logger().info if ok else self.get_logger().error)(f"주유 순서 노드 해제: success={ok} {msg}")
+
+        future.add_done_callback(done)
+
+    def _on_robot_state(self, msg: RobotState) -> None:
+        blocked = msg.mode in (RobotState.MODE_FAULT, RobotState.MODE_STOPPED)
+        if blocked != self._dispatcher.robot_blocked:
+            (self.get_logger().error if blocked else self.get_logger().info)(
+                f"로봇 상태: {'고장·정지 → 새 주유 중단' if blocked else '대기 → 새 주유 가능'} (error_code={msg.error_code})"
+            )
+        self._dispatcher.robot_blocked = blocked
 
     def _ack_reset(self, reset_id: int) -> None:
         try:
@@ -287,6 +321,11 @@ class ServerBridgeNode(Node):
         try:
             next_car = self._server.complete(car_num)
         except ServerError as e:
+            if e.status in (404, 409):
+                # 다시 보내도 같은 답: 보고 대기를 끝내야 다음 차를 받는다 (서버 대기열은 관리자가 확인)
+                self.get_logger().error(f"완료 보고를 서버가 받지 않습니다 ({e.status}), 보고를 멈춥니다: {e}")
+                self._dispatcher.on_complete_refused(car_num)
+                return
             self.get_logger().warn(f"완료 보고 실패, 다시 시도합니다: {e}", throttle_duration_sec=10.0)
             return
         self._dispatcher.on_complete_reported(car_num)

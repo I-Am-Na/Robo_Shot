@@ -647,3 +647,59 @@ async def test_pay_after_qr_expiry_is_rejected_and_car_stays_ready():
         await _pay_uc(s).execute("11가1111", FuelType.GASOLINE, 50000, expires_at=expires)
     assert s.status("11가1111") == "ready"
     assert (await _robot_uc(s).execute()).start is False  # 로봇도 움직이지 않음
+
+
+# ---- 같은 차 중복 주유 방지 · 완료 보고 중복 ----
+
+
+async def _paid_car_with_action(status: str, *, created_before_pay: bool = False) -> "Station":
+    """11가1111 이 결제(paid)된 상태 + 로봇 기록 1건."""
+    s = Station()
+    await s.visit("11가1111")
+    if created_before_pay:  # 지난 방문의 기록
+        await s.uow.robot_actions.add(
+            RobotAction(car_num="11가1111", line_num=1, fuel_type="휘발유", amount=10000, created_at=s.clock(), status=status)
+        )
+        s.clock.tick(60)
+    await _pay_uc(s).execute("11가1111", FuelType.GASOLINE, 50000)
+    if not created_before_pay:
+        s.clock.tick(1)
+        await s.uow.robot_actions.add(
+            RobotAction(car_num="11가1111", line_num=1, fuel_type="휘발유", amount=50000, created_at=s.clock(), status=status)
+        )
+    return s
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["requested", "running", "succeeded", "failed", "canceled"])
+async def test_robot_task_not_given_again_once_robot_took_the_car(status):
+    # 브리지가 재시작돼 기억을 잃어도: 주유 중·끝남·실패한 차를 다시 내주지 않는다
+    s = await _paid_car_with_action(status)
+    assert (await _robot_uc(s).execute()).start is False
+
+
+@pytest.mark.asyncio
+async def test_robot_task_given_again_after_robot_rejected():
+    s = await _paid_car_with_action("rejected")
+    task = await _robot_uc(s).execute()
+    assert (task.start, task.car_num) == (True, "11가1111")
+
+
+@pytest.mark.asyncio
+async def test_robot_task_ignores_action_from_previous_visit():
+    s = await _paid_car_with_action("succeeded", created_before_pay=True)
+    assert (await _robot_uc(s).execute()).start is True
+
+
+@pytest.mark.asyncio
+async def test_complete_twice_is_success_without_changes():
+    s = Station()
+    await s.visit("11가1111")
+    await s.visit("22나2222", line_num=2)  # waiting
+    first = await s.complete("11가1111")
+    assert first.next_car_num == "22나2222"
+    s.clock.tick(3)
+    again = await s.complete("11가1111")  # 응답이 늦어 브리지가 다시 보냄
+    assert (again.success, again.message, again.next_car_num) == (True, "already completed", None)
+    assert s.status("11가1111") == "done"
+    assert s.status("22나2222") == "ready"

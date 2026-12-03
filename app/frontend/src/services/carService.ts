@@ -1,7 +1,5 @@
 import type {
   BaseResponse,
-  CarDetail,
-  CarGetResponse,
   CarItem,
   CarListResponse,
   CarVisitResponse,
@@ -55,10 +53,4 @@ export async function completeFueling(carNum: string): Promise<string | null> {
 /** 라인 이탈(대기열에서 빼기). 비전이 차량을 못 보게 되면 보내는 요청과 같다. */
 export async function leaveCar(carNum: string): Promise<LeaveCarResponse> {
   return request<LeaveCarResponse>(`/car/${encodeURIComponent(carNum)}/leave`, { method: 'PUT' });
-}
-
-export async function getCar(carNum: string): Promise<CarDetail> {
-  const res = await request<CarGetResponse>(`/car/${encodeURIComponent(carNum)}`);
-  if (!res.car) throw new Error('차량 정보가 없습니다.');
-  return res.car;
 }

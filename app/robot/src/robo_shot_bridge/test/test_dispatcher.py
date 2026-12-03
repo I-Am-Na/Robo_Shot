@@ -210,3 +210,23 @@ def test_ack_done_for_other_stop_keeps_pending():
     s.keep_ack(5, True, "ok")
     s.ack_done(4)
     assert s.pending_ack == (5, True, "ok")
+
+
+def test_robot_blocked_stops_new_goals_until_cleared():
+    d = Dispatcher()
+    task = RobotTask(start=True, car_num="11가1111", line_num=1, fuel_type="휘발유", amount=50000)
+    d.robot_blocked = True  # 로봇이 고장·정지 상태
+    assert d.next_goal(task) is None
+    d.robot_blocked = False  # 관리자 해제 후
+    assert d.next_goal(task) == task
+
+
+def test_complete_refused_frees_dispatcher_for_next_car():
+    d = Dispatcher()
+    d.on_goal_sent("11가1111")
+    d.on_fueling_finished("11가1111", success=True)
+    assert d.busy  # 완료 보고 대기
+    d.on_complete_refused("11가1111")  # 서버가 404/409: 다시 보내도 같은 답
+    assert not d.busy
+    nxt = RobotTask(start=True, car_num="22나2222", line_num=2, fuel_type="경유", amount=30000)
+    assert d.next_goal(nxt) == nxt

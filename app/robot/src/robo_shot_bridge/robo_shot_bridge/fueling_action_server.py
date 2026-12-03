@@ -29,7 +29,21 @@ from rclpy.node import Node
 from robo_shot_interfaces import action as actions
 from robo_shot_interfaces.action import Fueling
 from robo_shot_interfaces.msg import RobotState
+from std_srvs.srv import Trigger
+
 from robo_shot_bridge.motion_steps import STEP_COUNT, STEPS, Step
+
+# 이 상태에서는 새 주유를 받지 않는다 (reset 전까지)
+BLOCKED_MODES = (RobotState.MODE_FAULT, RobotState.MODE_STOPPED)
+
+
+def _mode_name(mode: int) -> str:
+    return {
+        RobotState.MODE_IDLE: "대기",
+        RobotState.MODE_RUNNING: "주유 중",
+        RobotState.MODE_FAULT: "고장",
+        RobotState.MODE_STOPPED: "정지",
+    }.get(mode, str(mode))
 
 FUEL_TYPES = ("휘발유", "경유")
 
@@ -60,6 +74,9 @@ class FuelingSequencer(Node):
         self._state_pub = self.create_publisher(RobotState, "/robo_shot/robot/state", 10)
         self.create_timer(float(self.get_parameter("state_period").value), self._publish_state, callback_group=group)
 
+        # 관리자 해제 때 브리지가 /robo_shot/robot/reset(동작 노드) 다음에 부른다 → 고장·정지 상태를 푼다
+        self.create_service(Trigger, "/robo_shot/fueling/reset", self._on_reset, callback_group=group)
+
         self._server = ActionServer(
             self, Fueling, self.get_parameter("action_name").value,
             execute_callback=self._execute,
@@ -75,10 +92,27 @@ class FuelingSequencer(Node):
         if self._busy.locked():
             self.get_logger().warn(f"주유 중이라 {goal.car_num} 요청을 거절합니다.")
             return GoalResponse.REJECT
+        if self._state.mode in BLOCKED_MODES:
+            # 고장·정지 뒤에는 팔 자세·그리퍼 상태를 믿을 수 없다: 관리자 해제(reset) 전까지 새 주유를 받지 않는다
+            self.get_logger().error(
+                f"{_mode_name(self._state.mode)} 상태라 {goal.car_num} 요청을 거절합니다. "
+                "관리자 확인 후 해제하세요 (/robo_shot/fueling/reset)."
+            )
+            return GoalResponse.REJECT
         if goal.line_num not in (1, 2) or goal.fuel_type not in FUEL_TYPES or goal.amount <= 0:
             self.get_logger().error(f"잘못된 주유 요청을 거절합니다: {goal}")
             return GoalResponse.REJECT
         return GoalResponse.ACCEPT
+
+    def _on_reset(self, _req, res):
+        if self._busy.locked():
+            res.success, res.message = False, "주유가 아직 끝나지 않았습니다."
+            return res
+        previous = _mode_name(self._state.mode)
+        self._set_state(RobotState.MODE_IDLE, car_num="", step_index=0, step="", error_code="")
+        res.success, res.message = True, f"{previous} → 대기 (새 주유 가능)"
+        self.get_logger().info(f"주유 순서 노드 해제: {res.message}")
+        return res
 
     # --- 실행 ---
 

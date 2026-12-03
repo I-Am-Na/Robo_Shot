@@ -15,6 +15,7 @@ class Dispatcher:
         self.active_car: str | None = None  # 액션 전송~결과 수신 중인 차량
         self.pending_complete: str | None = None  # 주유는 끝났지만 서버에 완료 보고가 안 된 차량
         self.failed_cars: set[str] = set()
+        self.robot_blocked = False  # 로봇(주유 순서 노드)이 고장·정지 상태: reset 전까지 새 주유를 보내지 않는다
 
     @property
     def busy(self) -> bool:
@@ -22,7 +23,7 @@ class Dispatcher:
 
     def next_goal(self, task: RobotTask) -> RobotTask | None:
         """이번 polling 결과로 주유를 시작해야 하면 task를, 아니면 None."""
-        if self.busy or not task.start or not task.car_num:
+        if self.busy or self.robot_blocked or not task.start or not task.car_num:
             return None
         if task.car_num in self.failed_cars:
             return None
@@ -49,6 +50,13 @@ class Dispatcher:
     def on_complete_reported(self, car_num: str) -> None:
         if self.pending_complete == car_num:
             self.pending_complete = None
+
+    def on_complete_refused(self, car_num: str) -> None:
+        """서버가 완료 보고를 영영 받을 수 없다고 답함 (404 차량 없음 · 409 완료할 수 없는 상태).
+
+        다시 보내도 같은 답이므로 보고 대기를 끝낸다. 그대로 두면 busy 가 풀리지 않아 다음 차를 받지 못한다.
+        """
+        self.on_complete_reported(car_num)
 
     def clear_failed(self, car_num: str) -> None:
         self.failed_cars.discard(car_num)

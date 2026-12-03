@@ -20,7 +20,7 @@ export class NoSpeechError extends Error {
 
 let abortCurrent: (() => void) | null = null;
 
-export function isRecordingSupported(): boolean {
+function isRecordingSupported(): boolean {
   return typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined';
 }
 

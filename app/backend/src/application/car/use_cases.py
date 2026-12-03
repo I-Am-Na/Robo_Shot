@@ -14,8 +14,16 @@ from src.application.unit_of_work import UnitOfWork
 from src.domain.car.entities import Car
 from src.domain.car.exceptions import CarNotFoundError
 from src.domain.payment.exceptions import PaymentExpiredError
-from src.domain.car.value_objects import BUSY_STATUSES, STATUS_PAID, STATUS_READY, STATUS_WAITING, FuelType
+from src.domain.car.value_objects import (
+    BUSY_STATUSES,
+    STATUS_DONE,
+    STATUS_PAID,
+    STATUS_READY,
+    STATUS_WAITING,
+    FuelType,
+)
 from src.domain.payment.entities import Payment
+from src.domain.robot_action.entities import REJECTED
 
 
 class VisitCarUseCase:
@@ -100,6 +108,11 @@ class CompleteFuelingUseCase:
                 car = await self._uow.cars.find_by_car_num(car_num)
                 if car is None:
                     raise CarNotFoundError(car_num)
+                if car.status == STATUS_DONE:
+                    # 같은 완료 보고가 다시 옴 (응답이 늦어 브리지가 재시도 등): 바꿀 것 없이 성공으로 답한다.
+                    # 409 로 답하면 브리지가 '완료 보고 대기'에서 영원히 못 빠져나와 다음 차를 받지 않는다.
+                    await self._uow.rollback()
+                    return CompleteFuelingOutput(success=True, message="already completed", next_car_num=None)
                 car.complete_fueling(now)
                 await self._uow.cars.save(car)
 
@@ -251,6 +264,16 @@ class GetRobotTaskUseCase:
         self._uow = uow
         self._unit_prices = unit_prices or {}
 
+    async def _already_dispatched(self, car: Car) -> bool:
+        """결제(paid가 된 시각) 이후 만든 로봇 기록이 있고, 로봇이 거절한 것이 아니면 True."""
+        recent = await self._uow.robot_actions.list_recent(1, car_num=car.car_num)
+        if not recent:
+            return False
+        action = recent[0]
+        if car.status_updated_at is not None and action.created_at < car.status_updated_at:
+            return False  # 지난 방문의 기록
+        return action.status != REJECTED
+
     async def execute(self) -> RobotTask:
         stop = await self._uow.robot_stops.find_active()
         if stop is not None:
@@ -263,6 +286,11 @@ class GetRobotTaskUseCase:
         if not paid:
             return RobotTask(start=False)
         car = paid[0]
+        if await self._already_dispatched(car):
+            # 이번 결제로 이미 로봇이 맡은 차량(주유 중·끝남·실패·취소): 다시 내주지 않는다.
+            # 브리지가 재시작돼 기억을 잃어도 같은 차를 두 번 주유하거나 실패한 차를 자동 재시작하지 않게 한다.
+            # 실패·취소 차량은 관리자가 확인 후 완료 처리(PUT /car/{번호}/complete)해야 대기열이 넘어간다.
+            return RobotTask(start=False)
         payment = await self._uow.payments.find_latest_by_car_num(car.car_num)
         return RobotTask(
             start=True,
