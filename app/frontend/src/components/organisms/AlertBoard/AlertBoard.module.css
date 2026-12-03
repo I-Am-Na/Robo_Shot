@@ -35,12 +35,17 @@
   list-style: none;
 }
 
-/* 한 줄: 종류 · 라인/차량 · 내용 · 시간 · 버튼 */
+/* 카드: 종류·시간 / 라인·차량 / 내용 / 버튼 (대시보드 옆 칸이 좁아 한 줄로는 버튼이 잘린다) */
 .item {
   display: grid;
-  grid-template-columns: 170px 220px minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'kind time'
+    'where where'
+    'message message'
+    'actions actions';
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-1) var(--space-3);
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-sm);
   background: var(--color-surface);
@@ -62,6 +67,7 @@
 }
 
 .kind {
+  grid-area: kind;
   font-weight: 800;
 }
 
@@ -74,6 +80,7 @@
 }
 
 .where {
+  grid-area: where;
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
@@ -85,6 +92,7 @@
 }
 
 .message {
+  grid-area: message;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -93,6 +101,7 @@
 }
 
 .time {
+  grid-area: time;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -108,19 +117,15 @@
 }
 
 .actions {
+  grid-area: actions;
   display: flex;
+  justify-content: flex-end;
   gap: var(--space-2);
+  margin-top: var(--space-2);
 }
 
-@media (max-width: 900px) {
-  .item {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .message,
-  .time {
-    grid-column: 1 / -1;
-  }
+.message:empty {
+  display: none;
 }
 
 .head[hidden] { display: none; }

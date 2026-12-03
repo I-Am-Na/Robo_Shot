@@ -67,7 +67,7 @@ export function AlertBoard({ alerts, now, busyId = null, onAcknowledge, onResolv
                   </Button>
                 )}
                 <Button variant="secondary" onClick={() => onResolve(a.id)} disabled={busyId === a.id}>
-                  해결
+                  완료 처리
                 </Button>
               </span>
             </li>

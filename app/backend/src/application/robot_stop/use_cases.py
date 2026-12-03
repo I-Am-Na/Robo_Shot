@@ -15,7 +15,7 @@ from datetime import datetime
 from pydantic import BaseModel
 
 from src.application.alert.dto import RaiseAlertInput
-from src.application.alert.use_cases import raise_alert
+from src.application.alert.use_cases import raise_alert, resolve_robot_alerts
 from src.application.unit_of_work import UnitOfWork
 from src.domain.alert.entities import KIND_EMERGENCY
 from src.domain.robot_stop.entities import RobotStop
@@ -106,8 +106,11 @@ class ReleaseStopUseCase:
             stop = await self._uow.robot_stops.get(stop_id)
             if stop is None or not stop.is_active:
                 raise RobotStopNotFoundError(stop_id)
-            stop.release(self._clock())
+            now = self._clock()
+            stop.release(now)
             await self._uow.robot_stops.save(stop)
+            # 관리자가 현장을 확인하고 해제함 → 긴급 정지·주유 실패 알림도 함께 닫는다 (키오스크 '관리자에게 알렸습니다' 해제)
+            await resolve_robot_alerts(self._uow, now)
             await self._uow.commit()
         except Exception:
             await self._uow.rollback()

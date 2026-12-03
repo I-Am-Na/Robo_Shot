@@ -10,6 +10,7 @@ from src.application.car.dto import (
     VisitCarInput,
     VisitCarOutput,
 )
+from src.application.alert.use_cases import resolve_robot_alerts
 from src.application.unit_of_work import UnitOfWork
 from src.domain.car.entities import Car
 from src.domain.car.exceptions import CarNotFoundError
@@ -115,6 +116,8 @@ class CompleteFuelingUseCase:
                     return CompleteFuelingOutput(success=True, message="already completed", next_car_num=None)
                 car.complete_fueling(now)
                 await self._uow.cars.save(car)
+                # 이 차량의 주유 실패·긴급 정지 알림은 처리된 것 (관리자가 실패 차량을 완료 처리한 경우 등)
+                await resolve_robot_alerts(self._uow, now, line_num=car.line_num, car_num=car.car_num)
 
                 next_car = None
                 waiting = await self._uow.cars.list_by_status(STATUS_WAITING)

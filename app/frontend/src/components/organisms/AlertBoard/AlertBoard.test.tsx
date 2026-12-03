@@ -39,6 +39,6 @@ it('shows kind, line, elapsed time and lets admin acknowledge / resolve', () => 
   fireEvent.click(ackButtons[0]);
   expect(onAck).toHaveBeenCalledWith(2);
 
-  fireEvent.click(screen.getAllByRole('button', { name: '해결' })[1]);
+  fireEvent.click(screen.getAllByRole('button', { name: '완료 처리' })[1]);
   expect(onResolve).toHaveBeenCalledWith(1);
 });
