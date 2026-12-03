@@ -59,7 +59,11 @@ const ADMIN_ACK_MESSAGE = '관리자가 확인했습니다. 곧 도착합니다'
 const AUTO_RETRY = 2;
 const DEV = import.meta.env.DEV;
 /** 오른쪽에 광고 영역을 붙일 라인 (새 창으로 연 실제 고객 화면만. 대시보드 미리보기에는 없음) */
-const AD_LINES: LineNum[] = [1];
+const AD_LINES: LineNum[] = [1, 2];
+/** 맞춤 광고를 내보내는 단계: 결제 후 로봇이 주유를 시작한 때부터 연결 해제까지 (대기 중에는 내보내지 않는다) */
+const AD_STAGES = ['connecting', 'fueling', 'disconnecting'] as const;
+/** 광고 멘트를 읽어주는 단계 (연결 해제 중에는 출발 안내와 겹치지 않게 읽지 않는다) */
+const AD_TTS_STAGES = ['connecting', 'fueling'] as const;
 
 /** 단계가 바뀔 때 한 번 말하는 안내 (주문 단계는 아래 takeOrder가 따로 처리) */
 const ANNOUNCE: Partial<Record<KioskStage, string>> = {
@@ -168,14 +172,10 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
     if (!actionCar) setAction(null);
   }, [actionCar]);
 
-  // 맞춤 광고 추천: 결제 완료 후 주유 중(connecting·fueling·disconnecting) 또는 대기(waiting) 시점에만 표시한다
+  // 맞춤 광고 추천: 주유가 시작된 뒤(connecting·fueling·disconnecting)에만 표시한다
   const showAdPanel = !embedded && AD_LINES.includes(lineNum);
   const adTargetCar =
-    showAdPanel &&
-    car &&
-    (stage === 'waiting' || stage === 'connecting' || stage === 'fueling' || stage === 'disconnecting')
-      ? car.car_num
-      : null;
+    showAdPanel && car && (AD_STAGES as readonly string[]).includes(stage) ? car.car_num : null;
   const [adRecommendation, setAdRecommendation] = useState<AdRecommendation | null>(null);
   const adSeq = useRef(0);
 
@@ -266,11 +266,11 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
     setVoiceReady(true);
   };
 
-  // 맞춤 광고 추천 TTS: 별도 터치 없이도 결제 완료(주유 중)·대기 시점에 세션당 1회 읽어준다
+  // 맞춤 광고 추천 TTS: 별도 터치 없이도 주유가 시작되면 세션당 1회 읽어준다
   const spokenAd = useRef<string | null>(null);
   useEffect(() => {
     if (embedded) return;
-    if (stage !== 'waiting' && stage !== 'connecting' && stage !== 'fueling') return;
+    if (!(AD_TTS_STAGES as readonly string[]).includes(stage)) return;
     if (!adRecommendation) return;
     if (adRecommendation.status !== 'completed' && adRecommendation.status !== 'fallback') return;
     const msg = adRecommendation.tts_message.trim();
