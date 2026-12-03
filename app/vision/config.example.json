@@ -16,6 +16,8 @@
   "still_px": 5,
   "resend_interval": 0,
   "forget_after": 15.0,
+  "send_snapshot": true,
+  "snapshot_quality": 85,
   "auto_zones": true,
   "zone_recheck_sec": 10.0,
   "zone_max_shift_px": 40.0,

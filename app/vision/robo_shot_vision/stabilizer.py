@@ -15,7 +15,7 @@
 """
 
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -25,6 +25,7 @@ class Observation:
     is_line: bool
     t: float  # 초 (time.monotonic 등)
     bbox: tuple[float, float, float, float] | None = None  # 판단에 쓴 박스 (멈춤 확인용, 없어도 됨)
+    car_bbox: tuple[float, float, float, float] | None = None  # 차 박스 (번호판 박스는 넣지 않음, 광고 사진 자르기용)
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,10 @@ class Report:
     line_num: int
     is_line: bool
     reason: str  # new | changed | resend | left
+    # 확정할 때의 차 박스 [x1, y1, x2, y2] — 광고 분석이 이 차만 잘라 씀. 차 박스가 없으면 None (비교에서는 뺌)
+    bbox: tuple[float, float, float, float] | None = field(default=None, compare=False)
+    # 정차 확정 순간의 관제 화면 JPEG (pipeline 이 붙임, 비교·출력에서는 뺌)
+    snapshot: bytes | None = field(default=None, compare=False, repr=False)
 
 
 class Stabilizer:
@@ -100,7 +105,9 @@ class Stabilizer:
                 continue
             self._prev[plate] = last
             self._sent[plate] = (state, now)
-            reports.append(Report(car_num=plate, line_num=state[0], is_line=state[1], reason=reason))
+            # 사진은 지금 프레임이므로 박스도 지금 프레임의 이 차 관측에서만 (지금 안 보였으면 None → 서버가 화면 전체로 분석)
+            bbox = hist[-1].car_bbox if hist[-1].t == now else None
+            reports.append(Report(car_num=plate, line_num=state[0], is_line=state[1], reason=reason, bbox=bbox))
 
         reports += self._forget(now)
         return reports

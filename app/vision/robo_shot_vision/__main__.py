@@ -54,7 +54,19 @@ def build_pipeline(cfg: Config, dry_run: bool) -> Pipeline:
         min_det_conf=cfg.min_det_conf,
         min_ocr_conf=cfg.min_ocr_conf,
         tracker=VehicleTracker(cfg.track_iou, cfg.track_ttl, cfg.track_min_votes),
+        snapshot_encoder=jpeg_encoder(cfg.snapshot_quality) if cfg.send_snapshot else None,
     )
+
+
+def jpeg_encoder(quality: int):
+    """정차 확정 순간 화면 → JPEG 바이트 (맞춤 광고용 스냅샷)."""
+    import cv2
+
+    def encode(frame) -> bytes | None:
+        ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, int(quality)])
+        return buf.tobytes() if ok else None
+
+    return encode
 
 
 def draw(frame, cfg: Config, result: FrameResult):
@@ -193,8 +205,9 @@ def main() -> None:
                     logger.info("[dry-run] %s %s %s번 라인 is_line=%s (%s)", "leave" if report.reason == "left" else "PUT /car",
                                 report.car_num, report.line_num, report.is_line, report.reason)
                 else:
-                    logger.info("PUT /car %s %s번 라인 is_line=%s (%s) → %s, status=%s",
+                    logger.info("PUT /car %s %s번 라인 is_line=%s (%s)%s → %s, status=%s",
                                 report.car_num, report.line_num, report.is_line, report.reason,
+                                f" + 사진 {len(report.snapshot) // 1024}KB" if report.snapshot else "",
                                 response.get("message"), response.get("status"))
             if args.show:
                 cv2.imshow("robo_shot_vision", draw(frame, cfg, result))

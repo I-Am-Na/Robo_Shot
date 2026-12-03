@@ -477,3 +477,67 @@ def test_zone_finder_45_degree_does_not_crash():
     diamond = np.array([[640, 100], [900, 360], [640, 620], [380, 360]], np.int32)
     cv2.polylines(img, [diamond], True, (255, 255, 255), 22)
     find_zones(img, expect=2)     # 예외 없이 None 또는 목록
+
+
+# --- 맞춤 광고용 스냅샷 ---
+
+def make_snap(dets, encoder, sender):
+    return Pipeline(FakeDetector(dets), FakeReader("12가 3456"), ZONES, Stabilizer(stable_frames=3),
+                    sender, min_det_conf=0.5, min_ocr_conf=0.4, snapshot_encoder=encoder)
+
+
+def test_snapshot_attached_only_to_stopped_report():
+    sender, frames = FakeSender(), []
+    p = make_snap([det(vehicle=(5, 55, 45, 95))], lambda f: frames.append(f) or b"jpg", sender)
+    for i in range(10):
+        p.process(f"frame{i}", i * 0.1)
+    assert sender.calls == [Report("12가3456", 1, True, "new")]
+    assert sender.calls[0].snapshot == b"jpg" and sender.calls[0].bbox == (5, 55, 45, 95)   # 차 박스
+    assert len(frames) == 1                       # 확정 때 1장만 만듦
+
+
+def test_plate_only_box_is_not_sent_as_car_bbox():
+    sender = FakeSender()
+    p = make_snap([det()], lambda f: b"jpg", sender)          # 차 박스 없음 (번호판만)
+    for i in range(10):
+        p.process("frame", i * 0.1)
+    assert sender.calls[0].snapshot == b"jpg" and sender.calls[0].bbox is None   # 사진은 보내고 자르기는 안 함
+
+
+def test_no_snapshot_while_approaching():
+    sender = FakeSender()
+    p = make_snap([det(bbox=(10, 10, 40, 40))], lambda f: b"jpg", sender)   # 1번 진입 구역 (is_line=False)
+    for i in range(10):
+        p.process("frame", i * 0.1)
+    assert sender.calls == [Report("12가3456", 1, False, "new")]
+    assert sender.calls[0].snapshot is None
+
+
+def test_snapshot_failure_still_reports():
+    sender = FakeSender()
+
+    def broken(frame):
+        raise RuntimeError("encode fail")
+
+    p = make_snap([det()], broken, sender)
+    for i in range(10):
+        p.process("frame", i * 0.1)
+    assert sender.calls == [Report("12가3456", 1, True, "new")] and sender.calls[0].snapshot is None
+
+
+def test_report_bbox_is_from_current_frame_not_majority_state():
+    """다수결로 '정차'가 확정돼도, 사진(지금 프레임)과 맞는 지금 박스를 보낸다."""
+    stab = Stabilizer(stable_frames=3, window=2.0, resend_interval=0)
+    obs = [Observation("12가3456", 1, True, t / 10, bbox=(10, 60, 40, 90), car_bbox=(5, 55, 45, 95)) for t in range(3)]
+    stab.update(obs[:2], 0.1)
+    moved = Observation("12가3456", 1, True, 0.2, bbox=(12, 60, 42, 90), car_bbox=(7, 55, 47, 95))
+    reports = stab.update([moved], 0.2)
+    assert reports and reports[0].bbox == (7, 55, 47, 95)
+
+
+def test_report_bbox_none_when_car_not_seen_this_frame():
+    """확정되는 프레임에 이 차 관측이 없으면 (예전 박스 대신) None."""
+    stab = Stabilizer(stable_frames=3, window=2.0, resend_interval=0)
+    obs = [Observation("12가3456", 1, True, t / 10, bbox=(10, 60, 40, 90), car_bbox=(5, 55, 45, 95)) for t in range(3)]
+    reports = stab.update(obs, 0.25)          # 마지막 관측 0.2초, 지금 0.25초 프레임엔 이 차 없음
+    assert reports == [Report("12가3456", 1, True, "new")] and reports[0].bbox is None

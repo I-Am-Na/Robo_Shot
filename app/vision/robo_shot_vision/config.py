@@ -30,6 +30,10 @@ class Config:
     resend_interval: float = 0.0    # 같은 상태 다시 보내기 간격(초). 0 = 상태가 바뀔 때만 보냄
     forget_after: float = 15.0      # 번호판도 차 박스도 이 시간 안 보이면 이탈(leave) 보고
 
+    # 맞춤 광고: 정차 확정(is_line=True) 때 그 순간 화면 1장을 PUT /car 에 같이 보냄 (snapshot_b64 + car_bbox)
+    send_snapshot: bool = True
+    snapshot_quality: int = 85      # JPEG 품질 (1280x720 기준 약 100~200KB)
+
     # 차량 추적 (번호판이 가려져도 차 박스로 같은 차를 이어 감지)
     track_iou: float = 0.3
     track_ttl: float = 5.0
