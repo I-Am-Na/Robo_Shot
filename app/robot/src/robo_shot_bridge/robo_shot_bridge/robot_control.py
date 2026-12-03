@@ -103,7 +103,7 @@ SUB_STEPS = {
     'cap_close_screw': '(old, not used by cap_close) push to contact, turn +90 deg under compliance, release, back off 50 mm',
     'cover_close_view': 'cover_close 1/3: tool -z 100 mm, then joint move to COVER_CLOSE_VIEW_J (sees the push point)',
     'cover_close_touch': 'cover_close 2/3: close the gripper, find the push point, touch it with the fingertips (stop on contact)',
-    'cover_close_push': 'cover_close 3/3: tool z +40 (compliance), x -60, z +70, press in 1 mm steps until 5 N, back off -z 50 mm',
+    'cover_close_push': 'cover_close 3/3: tool z +40 (compliance), x -60, z +70, press in 1 mm steps until 5 N, back off -z 50 mm, HOME',
     'grip_partial_test': 'EMPTY gripper only: close, open to 15 mm, then fully (the arm does not move)',
 }
 

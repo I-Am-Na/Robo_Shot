@@ -136,6 +136,7 @@ def push_robot(result="pressed"):
             raise RuntimeError("force read failed")
         return result, 5.4 if result == "pressed" else 2.0, 12.0
     robot.press_cover_close = press
+    robot.move_joints = lambda joints, v, a: log.append(("movej", joints))
     return robot, log
 
 
@@ -144,7 +145,8 @@ def test_cover_close_push_moves_at_a_right_angle_presses_then_backs_off():
     robot.cover_close_push()
     assert log == ["compliance_on", ("in", rm.COVER_CLOSE_IN_MM), "compliance_off",
                    ("tool", [rm.COVER_CLOSE_SIDE_MM, 0.0, 0.0]), ("tool", [0.0, 0.0, rm.COVER_CLOSE_FORWARD_MM]),
-                   "press", ("tool", [0.0, 0.0, -rm.COVER_CLOSE_RETRACT_MM])]
+                   "press", ("tool", [0.0, 0.0, -rm.COVER_CLOSE_RETRACT_MM]),
+                   ("movej", list(rm.poses.HOME))]  # 마지막에 home
     assert rm.COVER_CLOSE_PUSH_FORCE_N == 5.0 and rm.COVER_CLOSE_FORWARD_MM == 70.0
 
 
@@ -155,6 +157,15 @@ def test_cover_close_push_always_backs_off(result, message):
     with pytest.raises(RuntimeError, match=message):
         robot.cover_close_push()
     assert log[-1] == ("tool", [0.0, 0.0, -rm.COVER_CLOSE_RETRACT_MM])
+
+
+def test_cover_close_does_not_go_home_when_the_back_off_failed():
+    robot, log = push_robot()
+    move = robot.move_tool_relative_position
+    robot.move_tool_relative_position = lambda inc, v, a: None if inc[2] < 0 else move(inc, v, a)
+    with pytest.raises(RuntimeError, match="Backing off did not happen"):
+        robot.cover_close_push()
+    assert not any(isinstance(e, tuple) and e[0] == "movej" for e in log)
 
 
 def test_press_cover_close_stops_at_the_force_in_1mm_steps(monkeypatch):

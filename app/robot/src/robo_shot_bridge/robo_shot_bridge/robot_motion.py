@@ -4572,7 +4572,7 @@ class DoosanMotion:
     def cover_close_push(self) -> None:
         """cover_close part 3: from the touch pose move tool x COVER_CLOSE_SIDE_MM, then tool z COVER_CLOSE_FORWARD_MM
         (no compliance), press along the tool +z like cover_open (1 mm steps, force check) until COVER_CLOSE_PUSH_FORCE_N,
-        then always back off along the tool -z."""
+        then always back off along the tool -z. After a successful press, joint-move to HOME."""
         touched = getattr(self, 'cover_touch_flange', None)
         if touched is None:
             raise RuntimeError('No touch pose; run cover_close_touch first.')
@@ -4614,10 +4614,13 @@ class DoosanMotion:
         # 시작 전 힘과의 차이 크기가 COVER_CLOSE_PUSH_FORCE_N 이상이면 멈춘다. 결과와 상관없이 마지막엔 툴 -z 로 뺀다.
         start_pose = list(self.get_current_cartesian_position())
         def back_off():
+            nonlocal pressed_pose
+            pressed_pose = list(self.get_current_cartesian_position())
             print(f'Backing off -z {COVER_CLOSE_RETRACT_MM:g} mm.', flush=True)
             self.move_tool_relative_position([0.0, 0.0, -COVER_CLOSE_RETRACT_MM, 0.0, 0.0, 0.0],
                                              COVER_VELOCITY, COVER_ACCELERATION)
 
+        pressed_pose = start_pose
         try:
             result, force, pushed = self.press_cover_close(start_pose)
         except Exception:
@@ -4631,6 +4634,13 @@ class DoosanMotion:
         if result == 'limit':
             raise RuntimeError(f'No {COVER_CLOSE_PUSH_FORCE_N:g} N within {COVER_CLOSE_PUSH_MAX_MM:g} mm '
                                f'(last {force:.1f} N, backed off). Check the cover by eye.')
+        # 닿지 않는 목표는 컨트롤러가 거부해도 movel 이 성공으로 돌아온다. 실제로 물러난 것을 본 뒤에만 관절 이동한다.
+        moved = math.dist(pressed_pose[:3], self.get_current_cartesian_position()[:3])
+        if moved < COVER_CLOSE_RETRACT_MM - CAP_STORE_RETREAT_TOLERANCE_MM:
+            raise RuntimeError(f'Backing off did not happen (moved {moved:.0f} of {COVER_CLOSE_RETRACT_MM:g} mm); '
+                               'not moving home.')
+        print(f'Returning home {format_pose(poses.HOME)}', flush=True)
+        self.move_joints(list(poses.HOME), CAP_RETURN_JOINT_VELOCITY, CAP_RETURN_JOINT_ACCELERATION)
 
     def press_cover_close(self, start_pose):
         """Advance along the tool +z from start_pose in COVER_PRESS_STEP_MM steps (position control), reading the
