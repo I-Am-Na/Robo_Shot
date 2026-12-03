@@ -37,7 +37,7 @@ DEPTH_MIN_MM, DEPTH_MAX_MM = 50.0, 3000.0
 DEPTH_MIN_PIXELS = 20  # 손잡이 영역에서 유효한 깊이 픽셀이 이보다 적으면 깊이 없음
 CAP_BOX_DEPTH_FRACTION = 0.5  # 캡 박스 깊이는 박스 가운데 이 비율(가로·세로) 영역에서만 잰다
 
-DETECT_MODEL = "wrist_yolo11s_v12.pt"
+DETECT_MODEL = "wrist_yolo11s_v13.pt"
 HANDLE_MODEL = "cap_handle_obb_v2.pt"
 IMGSZ = 960
 DETECT_CONF = 0.25  # 캡 박스는 손잡이 오검출을 거르는 데만 쓴다. 실물에서 비스듬히 보면 캡이 0.41 근처라 0.4 는 들쭉날쭉
