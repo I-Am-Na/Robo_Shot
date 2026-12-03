@@ -7,6 +7,7 @@ from src.infrastructure.db.repositories import (
     SqlAlchemyRobotStopRepository,
     SqlAlchemyCarRepository,
     SqlAlchemyPaymentRepository,
+    SqlAlchemyRobotActionLogRepository,
     SqlAlchemyRobotActionRepository,
 )
 
@@ -17,6 +18,7 @@ class SqlAlchemyUnitOfWork(UnitOfWork):
         self.cars = SqlAlchemyCarRepository(session)
         self.payments = SqlAlchemyPaymentRepository(session)
         self.robot_actions = SqlAlchemyRobotActionRepository(session)
+        self.robot_action_logs = SqlAlchemyRobotActionLogRepository(session)
         self.alerts = SqlAlchemyAlertRepository(session)
         self.robot_stops = SqlAlchemyRobotStopRepository(session)
         self.ad_products = SqlAlchemyAdProductRepository(session)

@@ -24,6 +24,7 @@ class ResetResponse(BaseModel):
     cars: int = 0
     payments: int = 0
     robot_actions: int = 0
+    robot_action_logs: int = 0
     alerts: int = 0
     robot_stops: int = 0
 
@@ -41,5 +42,6 @@ async def reset_data(body: ResetRequest, use_case: ResetDataUseCase = Depends(ge
     logger.warning("dev reset scope=%s cars=%s payments=%s robot_actions=%s",
                    result.scope, result.cars, result.payments, result.robot_actions)
     return ResetResponse(success=True, message=f"reset {result.scope}", cars=result.cars,
-                         payments=result.payments, robot_actions=result.robot_actions, alerts=result.alerts,
+                         payments=result.payments, robot_actions=result.robot_actions,
+                         robot_action_logs=result.robot_action_logs, alerts=result.alerts,
                          robot_stops=result.robot_stops)

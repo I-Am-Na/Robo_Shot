@@ -9,6 +9,14 @@ export async function getLatestRobotAction(carNum: string): Promise<RobotAction 
   return res.actions[0] ?? null;
 }
 
+/** 해당 차량의 로봇 실행 기록 목록 (최근 순, 최대 limit개) */
+export async function listRobotActionsByCar(carNum: string, limit = 50): Promise<RobotAction[]> {
+  const res = await request<RobotActionListResponse>(
+    `/robot/actions?limit=${limit}&car_num=${encodeURIComponent(carNum)}`,
+  );
+  return res.actions;
+}
+
 /** 로봇 PC(server_bridge) 연결 상태 */
 export function getRobotLink(): Promise<RobotLinkResponse> {
   return request<RobotLinkResponse>('/robot/link');

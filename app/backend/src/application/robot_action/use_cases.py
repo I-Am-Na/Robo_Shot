@@ -18,7 +18,7 @@ def _fault_message(a: RobotAction) -> str:
     return f"{where} 실패: {a.message or '이유 없음'}"[:255]
 
 
-def _detail(a: RobotAction) -> RobotActionDetail:
+def to_detail(a: RobotAction) -> RobotActionDetail:
     return RobotActionDetail(
         id=a.id,
         car_num=a.car_num,
@@ -61,7 +61,7 @@ class CreateRobotActionUseCase:
         except Exception:
             await self._uow.rollback()
             raise
-        return _detail(action)
+        return to_detail(action)
 
 
 class UpdateRobotActionUseCase:
@@ -101,7 +101,7 @@ class UpdateRobotActionUseCase:
         except Exception:
             await self._uow.rollback()
             raise
-        return _detail(action)
+        return to_detail(action)
 
 
 class ListRobotActionsUseCase:
@@ -109,7 +109,7 @@ class ListRobotActionsUseCase:
         self._uow = uow
 
     async def execute(self, limit: int, car_num: str | None = None) -> list[RobotActionDetail]:
-        return [_detail(a) for a in await self._uow.robot_actions.list_recent(limit, car_num)]
+        return [to_detail(a) for a in await self._uow.robot_actions.list_recent(limit, car_num)]
 
 
 @dataclass(frozen=True)

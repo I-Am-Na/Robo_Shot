@@ -11,6 +11,8 @@ export * from './KioskPanels';
 export * from './KioskStepper';
 export * from './LineOverview';
 export * from './PriceCard';
+export * from './RobotActionHistoryList';
+export * from './RobotActionLogList';
 export * from './RobotScene';
 export * from './RobotStopBanner';
 export * from './SettingsMenu';

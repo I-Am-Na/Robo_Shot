@@ -18,6 +18,8 @@ from src.domain.payment.entities import Payment
 from src.domain.payment.repositories import PaymentRepository
 from src.domain.robot_action.entities import RobotAction
 from src.domain.robot_action.repositories import RobotActionRepository
+from src.domain.robot_action_log.entities import RobotActionLog
+from src.domain.robot_action_log.repositories import RobotActionLogRepository
 
 
 class InMemoryCarRepository(CarRepository):
@@ -105,6 +107,25 @@ class InMemoryRobotActionRepository(RobotActionRepository):
         return sorted(rows, key=lambda a: a.id, reverse=True)[:limit]
 
 
+class InMemoryRobotActionLogRepository(RobotActionLogRepository):
+    def __init__(self):
+        self.items: dict[int, RobotActionLog] = {}
+
+    async def add(self, log: RobotActionLog) -> RobotActionLog:
+        log.id = len(self.items) + 1
+        self.items[log.id] = log
+        return log
+
+    async def list_by_action(self, robot_action_id: int) -> list[RobotActionLog]:
+        rows = [l for l in self.items.values() if l.robot_action_id == robot_action_id]
+        return sorted(rows, key=lambda l: l.step_seq)
+
+    async def delete_all(self) -> int:
+        n = len(self.items)
+        self.items.clear()
+        return n
+
+
 class InMemoryAlertRepository(AlertRepository):
     def __init__(self):
         self.items: dict[int, Alert] = {}
@@ -177,6 +198,7 @@ class FakeUnitOfWork(UnitOfWork):
         self.cars = InMemoryCarRepository()
         self.payments = payments or InMemoryPaymentRepository()
         self.robot_actions = InMemoryRobotActionRepository()
+        self.robot_action_logs = InMemoryRobotActionLogRepository()
         self.alerts = InMemoryAlertRepository()
         self.robot_stops = InMemoryRobotStopRepository()
         self.committed = False

@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, Computed, DateTime, Enum, Float, ForeignKey, Integer, SmallInteger, String, Text
+from sqlalchemy import Boolean, Computed, DateTime, Enum, Float, ForeignKey, Integer, SmallInteger, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from src.domain.car.value_objects import FuelType
@@ -71,6 +71,27 @@ class RobotActionModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, comment="goal 전송 일시")
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="로봇 수락(주유 시작) 일시")
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="종료 일시")
+
+
+class RobotActionLogModel(Base):
+    """로봇 주유 단계별 이력. 단계가 끝날 때마다 1행씩 쌓인다(append-only).
+
+    DISPENSE(6)·HOME(11)을 제외한 9단계(1,2,3,4,5,7,8,9,10)만 저장한다.
+    """
+
+    __tablename__ = "robot_action_log"
+    __table_args__ = (UniqueConstraint("robot_action_id", "step_index", name="uq_robot_action_log_step"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    robot_action_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("robot_action.id"), nullable=False, index=True, comment="robot_action.id"
+    )
+    step_index: Mapped[int] = mapped_column(SmallInteger, nullable=False, comment="단계 번호(1,2,3,4,5,7,8,9,10)")
+    step_seq: Mapped[int] = mapped_column(SmallInteger, nullable=False, comment="9단계 중 순번(1~9)")
+    step_name: Mapped[str] = mapped_column(String(50), nullable=False, comment="단계명(한글)")
+    status: Mapped[str] = mapped_column(String(10), nullable=False, comment="succeeded | failed")
+    message: Mapped[str | None] = mapped_column(String(255), nullable=True, comment="실패 이유 등")
+    completed_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, comment="단계 완료 일시")
 
 
 class RobotStopModel(Base):

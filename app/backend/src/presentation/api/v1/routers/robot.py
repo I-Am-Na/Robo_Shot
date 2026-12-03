@@ -12,8 +12,12 @@ from src.application.robot_action.use_cases import (
     ListRobotActionsUseCase,
     UpdateRobotActionUseCase,
 )
+from src.application.robot_action_log.dto import CreateRobotActionLogInput
+from src.application.robot_action_log.use_cases import CreateRobotActionLogUseCase, ListRobotActionLogsUseCase
 from src.core.dependencies import (
+    get_create_robot_action_log_use_case,
     get_create_robot_action_use_case,
+    get_list_robot_action_logs_use_case,
     get_list_robot_actions_use_case,
     get_robot_heartbeat,
     get_today_stats_use_case,
@@ -26,6 +30,10 @@ from src.presentation.api.v1.schemas import (
     RobotActionCreateRequest,
     RobotActionItem,
     RobotActionListResponse,
+    RobotActionLogCreateRequest,
+    RobotActionLogItem,
+    RobotActionLogListResponse,
+    RobotActionLogResponse,
     RobotActionResponse,
     RobotActionUpdateRequest,
     RobotLinkResponse,
@@ -155,4 +163,47 @@ async def list_robot_actions(
         return _error(500, str(exc))
     return RobotActionListResponse(
         success=True, message="ok", actions=[RobotActionItem(**a.model_dump()) for a in actions]
+    )
+
+
+# --- 로봇 실행 단계별 이력 (robot_action_log) : 로봇이 각 단계를 끝낼 때마다 호출 ---
+
+@router.post("/robot/actions/{action_id}/logs", response_model=RobotActionLogResponse)
+async def create_robot_action_log(
+    action_id: int,
+    body: RobotActionLogCreateRequest,
+    use_case: CreateRobotActionLogUseCase = Depends(get_create_robot_action_log_use_case),
+):
+    """로봇이 9단계 중 하나를 끝낼 때 호출. DISPENSE·HOME 등 로그 대상이 아니면 log=null로 조용히 무시."""
+    try:
+        log = await use_case.execute(action_id, CreateRobotActionLogInput(**body.model_dump()))
+    except RobotActionNotFoundError as exc:
+        return _error(404, str(exc))
+    except Exception as exc:
+        logger.exception("POST /robot/actions/%s/logs failed", action_id)
+        return _error(500, str(exc))
+    return RobotActionLogResponse(
+        success=True,
+        message="created" if log else "skipped: not a logged step",
+        log=RobotActionLogItem(**log.model_dump()) if log else None,
+    )
+
+
+@router.get("/robot/actions/{action_id}/logs", response_model=RobotActionLogListResponse)
+async def list_robot_action_logs(
+    action_id: int,
+    use_case: ListRobotActionLogsUseCase = Depends(get_list_robot_action_logs_use_case),
+):
+    """주유 1건의 단계별 로그(최대 9개, 순서대로) + 건 요약."""
+    try:
+        action, logs = await use_case.execute(action_id)
+    except RobotActionNotFoundError as exc:
+        return _error(404, str(exc))
+    except Exception as exc:
+        logger.exception("GET /robot/actions/%s/logs failed", action_id)
+        return _error(500, str(exc))
+    return RobotActionLogListResponse(
+        success=True, message="ok",
+        action=RobotActionItem(**action.model_dump()),
+        logs=[RobotActionLogItem(**l.model_dump()) for l in logs],
     )

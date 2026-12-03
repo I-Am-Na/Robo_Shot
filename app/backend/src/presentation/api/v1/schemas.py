@@ -174,6 +174,38 @@ class RobotActionListResponse(BaseModel):
     actions: list[RobotActionItem] = []
 
 
+# --- 로봇 실행 단계별 이력 (robot_action_log) ---
+
+class RobotActionLogCreateRequest(BaseModel):
+    step_index: int = Field(..., ge=1, le=10)
+    status: Literal["succeeded", "failed"]
+    message: str | None = Field(None, max_length=255)
+
+
+class RobotActionLogItem(BaseModel):
+    id: int
+    robot_action_id: int
+    step_index: int
+    step_seq: int
+    step_name: str
+    status: str
+    message: str | None
+    completed_at: datetime
+
+
+class RobotActionLogResponse(BaseModel):
+    success: bool
+    message: str
+    log: RobotActionLogItem | None = None  # None = 기록 대상 아님(DISPENSE/HOME 등), 정상 케이스
+
+
+class RobotActionLogListResponse(BaseModel):
+    success: bool
+    message: str
+    action: RobotActionItem | None = None
+    logs: list[RobotActionLogItem] = []
+
+
 # ---- AI 음성 주문 ----
 
 class VoiceStatusResponse(BaseModel):

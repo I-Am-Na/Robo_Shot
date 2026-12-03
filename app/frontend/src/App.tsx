@@ -1,6 +1,8 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { MainLayout } from '@/components/templates';
 import { DashboardPage } from '@/pages/DashboardPage';
+import { FuelingHistoryDetailPage } from '@/pages/FuelingHistoryDetailPage';
+import { FuelingHistoryPage } from '@/pages/FuelingHistoryPage';
 import { KioskPage } from '@/pages/KioskPage';
 import { KioskPreviewPage } from '@/pages/KioskPreviewPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
@@ -13,6 +15,8 @@ export default function App() {
       <Routes>
         <Route element={<MainLayout />}>
           <Route index element={<DashboardPage />} />
+          <Route path="history" element={<FuelingHistoryPage />} />
+          <Route path="history/:actionId" element={<FuelingHistoryDetailPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
         {/* 결제 QR로 휴대폰에서 여는 페이지. 대시보드 헤더 없이 단독으로 보인다. */}
