@@ -73,6 +73,8 @@ class ServerBridgeNode(Node):
         self._expire_call()
         if task is not None:
             self._handle_stop(task)
+        if self._dispatcher.pending_rejects:
+            self._send_pending_rejects()
 
         if self._dispatcher.pending_complete:
             self._report_complete(self._dispatcher.pending_complete)
@@ -124,6 +126,8 @@ class ServerBridgeNode(Node):
             self._call_stop(int(task.stop_id))
         elif call == "reset":
             self._call_reset(int(task.reset_id))
+        elif call == "fueling_reset":
+            self._call_fueling_reset(int(task.reset_id))
         elif call == "reset_ack":
             self._ack_reset(int(task.reset_id))
         elif call == "stop_ack":
@@ -189,30 +193,36 @@ class ServerBridgeNode(Node):
             ok, msg = bool(res.success), res.message
         except Exception as e:  # noqa: BLE001
             ok, msg = False, str(e)
-        self._stop.on_reset_result(token, reset_id, ok)
-        if ok:
-            self.get_logger().info(f"관리자 해제 #{reset_id} → 로봇 정지 해제: {msg}")
-            self._reset_fueling_node()
-            self._ack_reset(reset_id)
+        if self._stop.on_reset_result(token, reset_id, ok):
+            self.get_logger().info(f"관리자 해제 #{reset_id} → 동작 노드 해제: {msg}")
+            self._call_fueling_reset(reset_id)  # 순서 노드까지 풀려야 해제 완료
+        elif ok:
+            self.get_logger().warn(f"해제 #{reset_id}: 시간 초과로 버린 reset 의 늦은 응답이라 무시합니다.")
         else:
             self.get_logger().warn(f"로봇 정지 해제 거절 (다음 polling 에서 다시): {msg}", throttle_duration_sec=5.0)
 
-    def _reset_fueling_node(self) -> None:
-        """주유 순서 노드의 고장·정지 상태도 푼다 (결과는 /robo_shot/robot/state 로 확인된다)."""
+    def _call_fueling_reset(self, reset_id: int) -> None:
+        """주유 순서 노드의 고장·정지 상태를 푼다. 성공해야 서버에 해제를 보고한다."""
         if not self._fueling_reset_srv.service_is_ready():
-            self.get_logger().warn("/robo_shot/fueling/reset 서비스가 없습니다. 주유 순서 노드 상태는 그대로입니다.")
+            self.get_logger().warn("정지 해제: /robo_shot/fueling/reset 서비스가 없습니다. 다음 polling 에서 다시 시도합니다.",
+                                   throttle_duration_sec=10.0)
             return
+        token = self._stop.on_call_sent("fueling_reset", reset_id, time.monotonic())
         future = self._fueling_reset_srv.call_async(Trigger.Request())
+        future.add_done_callback(lambda f: self._on_fueling_reset_response(token, reset_id, f))
 
-        def done(f) -> None:
-            try:
-                res = f.result()
-                ok, msg = bool(res.success), res.message
-            except Exception as e:  # noqa: BLE001
-                ok, msg = False, str(e)
-            (self.get_logger().info if ok else self.get_logger().error)(f"주유 순서 노드 해제: success={ok} {msg}")
-
-        future.add_done_callback(done)
+    def _on_fueling_reset_response(self, token: int, reset_id: int, future) -> None:
+        try:
+            res = future.result()
+            ok, msg = bool(res.success), res.message
+        except Exception as e:  # noqa: BLE001
+            ok, msg = False, str(e)
+        if self._stop.on_fueling_reset_result(token, reset_id, ok):
+            self.get_logger().info(f"관리자 해제 #{reset_id} → 주유 순서 노드 해제: {msg}")
+            self._ack_reset(reset_id)
+        else:
+            self.get_logger().warn(f"주유 순서 노드 해제 실패 (다음 polling 에서 다시): success={ok} {msg}",
+                                   throttle_duration_sec=5.0)
 
     def _on_robot_state(self, msg: RobotState) -> None:
         blocked = msg.mode in (RobotState.MODE_FAULT, RobotState.MODE_STOPPED)
@@ -251,7 +261,11 @@ class ServerBridgeNode(Node):
         if not handle.accepted:
             self.get_logger().warn(f"로봇이 {car_num} 주유 요청을 거절했습니다. 다음 polling에서 다시 시도합니다.")
             self._dispatcher.on_goal_rejected(car_num)
-            self._record(car_num, "rejected", finished=True, message="goal rejected by robot")
+            action_id = self._action_ids.pop(car_num, None)
+            if action_id is not None:
+                # 서버는 requested 기록이 남은 차량을 다시 내주지 않는다: rejected 가 저장될 때까지 다시 보낸다
+                self._dispatcher.keep_reject(car_num, action_id)
+                self._send_pending_rejects()
             return
         self._record(car_num, "running")
         handle.get_result_async().add_done_callback(lambda f: self._on_result(car_num, f))
@@ -314,6 +328,21 @@ class ServerBridgeNode(Node):
             self.get_logger().warn(f"실행 기록 갱신 실패 ({status}): {e}", throttle_duration_sec=5.0)
         if finished:
             self._action_ids.pop(car_num, None)
+
+    def _send_pending_rejects(self) -> None:
+        for car_num, action_id in list(self._dispatcher.pending_rejects.items()):
+            try:
+                self._server.update_action(action_id, "rejected", message="goal rejected by robot")
+            except ServerError as e:
+                if e.status in (404, 409):
+                    # 기록이 없거나 이미 끝난 기록: 다시 보내도 같은 답
+                    self.get_logger().warn(f"{car_num} 거절 기록 갱신 중단 (서버 {e.status}): {e}")
+                    self._dispatcher.reject_saved(car_num)
+                else:
+                    self.get_logger().warn(f"{car_num} 거절 기록 갱신 실패, 다음 polling 에서 다시 보냅니다: {e}",
+                                           throttle_duration_sec=5.0)
+                continue
+            self._dispatcher.reject_saved(car_num)
 
     # --- 완료 보고 ---
 

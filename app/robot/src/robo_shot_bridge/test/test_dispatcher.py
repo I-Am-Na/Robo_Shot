@@ -70,8 +70,11 @@ def _stop(s, stop_id, ok, now):
 
 
 def _reset(s, reset_id, ok, now):
+    """동작 노드 reset → (성공하면) 순서 노드 reset 까지."""
     t = s.on_call_sent("reset", reset_id, now)
-    s.on_reset_result(t, reset_id, ok)
+    if s.on_reset_result(t, reset_id, ok):
+        t = s.on_call_sent("fueling_reset", reset_id, now)
+        assert s.on_fueling_reset_result(t, reset_id, True)
 
 
 def test_stop_called_once_and_reset_when_server_says_so():
@@ -230,3 +233,49 @@ def test_complete_refused_frees_dispatcher_for_next_car():
     assert not d.busy
     nxt = RobotTask(start=True, car_num="22나2222", line_num=2, fuel_type="경유", amount=30000)
     assert d.next_goal(nxt) == nxt
+
+
+def test_pending_reject_kept_until_saved():
+    d = Dispatcher()
+    d.keep_reject("12가3456", 7)
+    assert d.pending_rejects == {"12가3456": 7}
+    assert not d.busy  # 거절 기록 재전송은 주유 진행을 막지 않는다
+    d.reject_saved("12가3456")
+    assert d.pending_rejects == {}
+
+
+# --- 두 노드 reset (리뷰 지적) ---
+
+def test_fueling_reset_failure_keeps_release_pending_and_retries_only_fueling_reset():
+    s = StopControl()
+    _stop(s, 4, True, 0.0)
+    t = s.on_call_sent("reset", 4, 1.0)
+    assert s.on_reset_result(t, 4, True)  # 동작 노드 풀림 → 순서 노드로
+    t = s.on_call_sent("fueling_reset", 4, 1.0)
+    assert not s.on_fueling_reset_result(t, 4, False)  # 순서 노드 실패
+    assert s.holding  # 아직 해제 아님: 새 주유 안 함, 서버 보고 안 함
+    assert s.next_call(False, None, 4, 1.5) == "fueling_reset"  # 순서 노드만 다시
+    t = s.on_call_sent("fueling_reset", 4, 1.5)
+    assert s.on_fueling_reset_result(t, 4, True)
+    assert not s.holding
+    assert s.next_call(False, None, 4, 2.0) == "reset_ack"
+
+
+def test_late_reset_success_after_timeout_does_not_trigger_fueling_reset():
+    s = StopControl(call_timeout_s=5.0)
+    _stop(s, 4, True, 0.0)
+    old = s.on_call_sent("reset", 4, 1.0)
+    assert s.expire(6.5) == ("reset", 4)
+    new = s.on_call_sent("reset", 4, 6.5)  # 다시 보냄
+    assert not s.on_reset_result(old, 4, True)  # 늦은 성공: 순서 노드 reset 을 부르지 않음
+    assert s.in_flight and s.holding and s.motion_reset_id is None
+    assert s.on_reset_result(new, 4, True)  # 지금 호출의 성공만 이어서 진행
+
+
+def test_fueling_reset_timeout_is_retried():
+    s = StopControl(call_timeout_s=5.0)
+    t = s.on_call_sent("reset", 4, 0.0)
+    assert s.on_reset_result(t, 4, True)
+    s.on_call_sent("fueling_reset", 4, 0.0)
+    assert s.expire(5.5) == ("fueling_reset", 4)
+    assert s.next_call(False, None, 4, 5.5) == "fueling_reset"
