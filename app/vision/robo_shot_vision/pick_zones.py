@@ -1,7 +1,10 @@
 """주유 라인 구역(테이프 바깥 사각형) 손으로 찍기 → config.json 의 cm_lines outer 저장.
 
-python -m robo_shot_vision.pick_zones                       (config 의 source 카메라)
-python -m robo_shot_vision.pick_zones --source sample.jpg   (사진/영상 파일)
+env -u PYTHONPATH .venv/bin/python -m robo_shot_vision.pick_zones                       (config 의 source 카메라)
+env -u PYTHONPATH .venv/bin/python -m robo_shot_vision.pick_zones --source sample.jpg   (사진/영상 파일)
+
+좌표 기준: 웹캠·사진은 실행할 때와 같은 1280x720 이어야 합니다 (다르면 저장하지 않음).
+영상 파일은 그 영상의 해상도 그대로 찍습니다 (실행할 때도 같은 영상을 쓰는 경우).
 
 라인마다 테이프 바깥 모서리 4점을 찍습니다: 뒤-왼 → 뒤-오 → 앞-오 → 앞-왼 (= 화면 왼쪽위 → 오른쪽위 → 오른쪽아래 → 왼쪽아래).
 config 의 cm_lines 순서(line_num 작은 것부터)대로 찍습니다.
@@ -18,8 +21,12 @@ config 의 cm_lines 순서(line_num 작은 것부터)대로 찍습니다.
 
 import argparse
 import json
+import os
+import tempfile
 from pathlib import Path
 
+RUN_SIZE = (1280, 720)   # 웹캠 실행 해상도 (__main__.py 와 같음)
+IMAGE_EXT = (".jpg", ".jpeg", ".png", ".bmp")
 CORNERS = ["back-left", "back-right", "front-right", "front-left"]
 
 
@@ -27,7 +34,7 @@ def grab_frame(source):
     """config/인자의 source 에서 한 장 가져오기 (웹캠은 실행할 때와 같은 1280x720 MJPG)."""
     import cv2
 
-    if isinstance(source, str) and Path(source).suffix.lower() in (".jpg", ".jpeg", ".png", ".bmp"):
+    if isinstance(source, str) and Path(source).suffix.lower() in IMAGE_EXT:
         img = cv2.imread(source)
         if img is None:
             raise SystemExit(f"사진을 열 수 없습니다: {source}")
@@ -47,8 +54,26 @@ def grab_frame(source):
     return frame
 
 
+def check_size(source, frame) -> None:
+    """찍는 화면과 실행 화면의 좌표 기준이 같은지 확인. 웹캠·사진은 1280x720 이어야 함 (영상 파일은 그 영상 기준)."""
+    h, w = frame.shape[:2]
+    video_file = isinstance(source, str) and not source.startswith("/dev/video") and Path(source).suffix.lower() not in IMAGE_EXT
+    if video_file:
+        print(f"영상 파일 해상도 {w}x{h} 기준으로 찍습니다 (실행할 때도 같은 영상을 써야 맞습니다).")
+        return
+    if (w, h) != RUN_SIZE:
+        raise SystemExit(f"화면이 {w}x{h} 입니다. 실행 좌표 기준 {RUN_SIZE[0]}x{RUN_SIZE[1]} 와 달라 저장하면 구역이 어긋납니다.\n"
+                         f"  → 웹캠이 1280x720 을 지원하는지, 사진이면 원본(1280x720) 캡처를 쓰세요.")
+
+
 def save_zones(config_path: Path, quads: list, keep_auto: bool = False) -> dict:
-    """config.json 의 cm_lines(line_num 순서)에 outer 를 넣고 저장. 다른 설정은 그대로 둔다."""
+    """config.json 의 cm_lines(line_num 순서)에 outer 를 넣고 저장. 다른 설정은 그대로 둔다.
+
+    저장 전에 새 좌표로 라인을 만들어 보고(겹친 점·한 줄 위의 점 거부), 임시 파일에 다 쓴 뒤 바꿔 넣는다
+    → 실패하면 기존 config.json 은 그대로 남는다.
+    """
+    from robo_shot_vision.config import _cm_line
+
     raw = json.loads(config_path.read_text(encoding="utf-8"))
     lines = sorted(raw["cm_lines"], key=lambda z: z["line_num"])
     if len(quads) != len(lines):
@@ -57,9 +82,22 @@ def save_zones(config_path: Path, quads: list, keep_auto: bool = False) -> dict:
         if len(q) != 4:
             raise ValueError(f"{z['line_num']}번 라인은 4점이어야 합니다: {q}")
         z["outer"] = [[int(x), int(y)] for x, y in q]
+        try:
+            _cm_line(z)                  # 실행할 때와 같은 검사 (사각형이 아니면 ValueError)
+        except (ValueError, ZeroDivisionError) as e:
+            raise ValueError(f"{z['line_num']}번 라인 좌표가 사각형이 아닙니다 (같은 점을 두 번 찍었거나 세 점이 한 줄): {e}") from e
     if not keep_auto:
         raw["auto_zones"] = False
-    config_path.write_text(json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    fd, tmp = tempfile.mkstemp(dir=config_path.parent, prefix=".config.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(raw, ensure_ascii=False, indent=2) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, config_path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
     return raw
 
 
@@ -78,6 +116,7 @@ def main() -> None:
     cfg = load_config(args.config)
     source = cfg.source if args.source is None else (int(args.source) if args.source.isdigit() else args.source)
     frame = grab_frame(source)
+    check_size(source, frame)
     lines = sorted(cfg.cm_lines, key=lambda z: z.line_num)
     n_pts = 4 * len(lines)
     pts: list[tuple[int, int]] = []
@@ -118,7 +157,11 @@ def main() -> None:
             draw()
         elif k in (13, 32) and len(pts) == n_pts:
             quads = [pts[i:i + 4] for i in range(0, n_pts, 4)]
-            save_zones(Path(args.config), quads, args.keep_auto)
+            try:
+                save_zones(Path(args.config), quads, args.keep_auto)
+            except ValueError as e:
+                print("저장 안 함 (config.json 그대로):", e, "→ r 로 지우고 다시 찍으세요")
+                continue
             print(f"저장: {args.config}")
             for z, q in zip(lines, quads):
                 print(f"  LINE {z.line_num}: {[list(p) for p in q]}")
