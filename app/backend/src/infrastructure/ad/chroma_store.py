@@ -70,6 +70,18 @@ class ChromaAdStore:
             raise AdStoreError(f"ChromaDB upsert 실패: {exc}") from exc
         return len(validated)
 
+    def delete_ads(self, ad_ids: list[str]) -> int:
+        """지정한 광고 ID 목록을 ChromaDB에서 제거한다."""
+        cleaned = [str(ad_id).strip() for ad_id in ad_ids if str(ad_id).strip()]
+        if not cleaned:
+            return 0
+        collection = self._ensure_collection()
+        try:
+            collection.delete(ids=cleaned)
+        except Exception as exc:  # noqa: BLE001
+            raise AdStoreError(f"ChromaDB delete 실패: {exc}") from exc
+        return len(cleaned)
+
     def search(self, query: str, top_k: int = 1) -> list[MatchedAd]:
         """검색 쿼리를 임베딩해 코사인 유사도(1 - distance) 순으로 Top-K 광고를 반환한다."""
         if top_k <= 0 or not (query or "").strip():

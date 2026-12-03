@@ -17,10 +17,12 @@ from typing import Literal
 from fastapi import APIRouter, Depends, File, Form, Path, Query, UploadFile
 from fastapi.responses import JSONResponse
 
+from src.application.ad.catalog_service import AdCatalogService
 from src.application.ad.context_service import ContextService
 from src.application.ad.ports import AdStoreError, AdVectorStore
 from src.application.ad.recommendation_service import AdRecommendationService
 from src.core.dependencies import (
+    get_ad_catalog_service,
     get_ad_context_service,
     get_ad_recommendation_service,
     get_ad_store,
@@ -182,15 +184,14 @@ async def clear_ad_context_override(
 @router.post("/catalog/upsert", response_model=AdCatalogUpsertResponse)
 async def upsert_ad_catalog(
     body: AdCatalogUpsertRequest,
-    store: AdVectorStore = Depends(get_ad_store),
+    catalog_service: AdCatalogService = Depends(get_ad_catalog_service),
 ):
-    """외부 JSON/DB/API에서 전달받은 광고 스키마 목록을 ChromaDB에 멱등성 있게 upsert한다."""
+    """광고 상품 목록을 MySQL 원본(ad_product)에 먼저 커밋한 뒤 ChromaDB에 멱등성 있게 동기화한다."""
     try:
-        upserted = await asyncio.to_thread(store.upsert_ads, body.items)
-        total = await asyncio.to_thread(store.count)
-    except AdStoreError as exc:
+        upserted, total = await catalog_service.upsert_products(body.items)
+    except Exception as exc:  # noqa: BLE001 - 원본 DB 저장 실패는 성공으로 위장하지 않고 재시도 가능한 오류 반환
         logger.warning("POST /ads/catalog/upsert failed: %s", exc)
-        return _error(500, str(exc))
+        return _error(503, f"원본 DB 저장에 실패했습니다. 잠시 후 다시 시도해 주세요: {exc}")
     return AdCatalogUpsertResponse(
         success=True,
         message="upserted",
@@ -200,10 +201,14 @@ async def upsert_ad_catalog(
 
 
 @router.get("/catalog", response_model=AdCatalogListResponse)
-async def list_ad_catalog(store: AdVectorStore = Depends(get_ad_store)):
-    """ChromaDB에 적재된 전체 광고 카탈로그를 조회한다."""
+async def list_ad_catalog(
+    active_only: bool = Query(default=True, description="true면 판매·노출 중인 활성 상품만 조회"),
+    store: AdVectorStore = Depends(get_ad_store),
+    catalog_service: AdCatalogService = Depends(get_ad_catalog_service),
+):
+    """MySQL 원본(ad_product) 기준 전체 광고 카탈로그를 조회한다 (DB 장애 시 ChromaDB 폴백)."""
     try:
-        items = await asyncio.to_thread(store.list_ads)
+        items = await catalog_service.list_products(active_only=active_only, fallback_store=store)
     except AdStoreError as exc:
         logger.warning("GET /ads/catalog failed: %s", exc)
         return _error(500, str(exc))
@@ -213,6 +218,46 @@ async def list_ad_catalog(store: AdVectorStore = Depends(get_ad_store)):
         total_count=len(items),
         items=items,
     )
+
+
+@router.post("/catalog/sync")
+async def sync_ad_catalog(
+    catalog_service: AdCatalogService = Depends(get_ad_catalog_service),
+):
+    """MySQL ad_product 활성 상품 전체를 ChromaDB 벡터 인덱스로 수동 재동기화한다."""
+    try:
+        upserted, deleted = await catalog_service.sync_to_vector_store()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("POST /ads/catalog/sync failed: %s", exc)
+        return _error(500, str(exc))
+    return {
+        "success": True,
+        "message": "synced",
+        "upserted_count": upserted,
+        "deleted_count": deleted,
+    }
+
+
+@router.patch("/catalog/{ad_id}/active")
+async def set_ad_catalog_active(
+    ad_id: str,
+    is_active: bool = Query(..., description="true: 노출/판매, false: 품절/미노출"),
+    catalog_service: AdCatalogService = Depends(get_ad_catalog_service),
+):
+    """특정 광고 상품의 판매·노출 여부(is_active)를 MySQL에 반영하고 ChromaDB를 즉시 동기화한다."""
+    try:
+        found = await catalog_service.set_active(ad_id, is_active)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("PATCH /ads/catalog/%s/active failed: %s", ad_id, exc)
+        return _error(500, str(exc))
+    if not found:
+        return _error(404, f"광고 상품 {ad_id}을(를) 찾을 수 없습니다.")
+    return {
+        "success": True,
+        "message": "activated" if is_active else "deactivated",
+        "id": ad_id,
+        "is_active": is_active,
+    }
 
 
 @router.get("/catalog/search", response_model=AdSearchResponse)

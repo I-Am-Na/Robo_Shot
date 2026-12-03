@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from src.core.config import settings
 from src.core.dependencies import (
     fuel_prices,
+    get_ad_catalog_service,
     get_ad_recommendation_service,
     preload_ad_embedder,
 )
@@ -36,6 +37,15 @@ async def lifespan(app: FastAPI):
             logger.info("광고 임베딩 모델 선로딩 완료: %s", settings.ad_embedding_model)
         except Exception as exc:  # noqa: BLE001 - 임베딩 모델 선로딩 실패가 서버 기동을 막지 않는다
             logger.warning("광고 임베딩 모델 선로딩 건너뜀: %s", exc)
+
+    if settings.ad_enabled:
+        try:
+            catalog_service = get_ad_catalog_service()
+            seeded = await catalog_service.seed_if_empty()
+            if seeded == 0:
+                await catalog_service.sync_to_vector_store()
+        except Exception as exc:  # noqa: BLE001 - 광고 DB/ChromaDB 초기 동기화 실패가 서버 기동을 막지 않는다
+            logger.warning("광고 상품 DB→ChromaDB 초기 동기화 건너뜀: %s", exc)
 
     # 주유 단가: 시작하자마자 한 번 받고, 이후 1시간마다 갱신 (실패해도 서버는 기본 단가로 동작)
     price_task = asyncio.create_task(fuel_prices.run_forever())

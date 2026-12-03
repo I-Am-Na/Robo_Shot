@@ -576,7 +576,14 @@ async def test_recommendation_pipeline_fallbacks_and_non_blocking(tmp_path):
 
 @pytest.mark.asyncio
 async def test_ad_fastapi_router_endpoints(tmp_path):
-    from src.core.dependencies import get_ad_context_service, get_ad_recommendation_service, get_ad_store
+    from contextlib import asynccontextmanager
+    from src.application.ad.catalog_service import AdCatalogService
+    from src.core.dependencies import (
+        get_ad_catalog_service,
+        get_ad_context_service,
+        get_ad_recommendation_service,
+        get_ad_store,
+    )
 
     clock = FakeClock(datetime(2026, 12, 1, 22, 0, 0))
     ctx_svc = ContextService(
@@ -584,6 +591,45 @@ async def test_ad_fastapi_router_endpoints(tmp_path):
         clock=clock,
     )
     store = ChromaAdStore(DeterministicEmbedder(), persist_dir=tmp_path / "api_ads")
+
+    class _MemRepo:
+        def __init__(self):
+            self._rows: dict[str, AdItem] = {}
+
+        async def list_all(self, *, active_only: bool = True):
+            return list(self._rows.values())
+
+        async def get_active_by_ids(self, ad_ids: list[str]):
+            return {i: self._rows[i] for i in ad_ids if i in self._rows}
+
+        async def upsert_many(self, items: list[AdItem], *, updated_at: datetime):
+            for item in items:
+                self._rows[item.id] = item
+            return len(items)
+
+        async def set_active(self, ad_id: str, is_active: bool, *, updated_at: datetime):
+            return ad_id in self._rows
+
+        async def count(self, *, active_only: bool = False):
+            return len(self._rows)
+
+    class _MemUoW:
+        def __init__(self, repo):
+            self.ad_products = repo
+
+        async def commit(self):
+            pass
+
+        async def rollback(self):
+            pass
+
+    mem_repo = _MemRepo()
+
+    @asynccontextmanager
+    async def uow_factory():
+        yield _MemUoW(mem_repo)
+
+    catalog_svc = AdCatalogService(uow_factory=uow_factory, store=store, clock=clock, seed_path=None)
 
     class FakeLLM:
         async def analyze_situation(self, image_bytes, context):
@@ -603,6 +649,7 @@ async def test_ad_fastapi_router_endpoints(tmp_path):
     test_app.include_router(ad_router.router)
     test_app.dependency_overrides[get_ad_context_service] = lambda: ctx_svc
     test_app.dependency_overrides[get_ad_store] = lambda: store
+    test_app.dependency_overrides[get_ad_catalog_service] = lambda: catalog_svc
     test_app.dependency_overrides[get_ad_recommendation_service] = lambda: rec_svc
 
     transport = httpx.ASGITransport(app=test_app)

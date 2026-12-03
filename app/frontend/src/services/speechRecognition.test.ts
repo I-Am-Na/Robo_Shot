@@ -51,6 +51,7 @@ it('waits up to 8s for the customer to start, restarting if Chrome stops early',
   const p = listenOnce();
   const rec = FakeRecognition.last;
   await vi.advanceTimersByTimeAsync(3000);
+  rec.onerror?.({ error: 'no-speech' }); // 크롬이 8초 전에 no-speech를 보내도 바로 포기하지 않는다
   rec.onend?.(); // 크롬이 스스로 끝냄 → 다시 듣기
   expect(rec.started).toBe(2);
   const result = expect(p).rejects.toThrow('말소리가 들리지 않았습니다.');

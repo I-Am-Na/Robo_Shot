@@ -1,4 +1,4 @@
-"""주문 대화(domain OrderDialog)를 LangGraph OrderSubgraph / Supervisor로 실행한다.
+"""주문 대화(domain OrderDialog)를 LangGraph Supervisor / order_agent로 실행한다.
 
 ConversationAgent 포트(start, turn)를 그대로 유지하므로 VoiceOrderService와
 FastAPI 라우터는 내부가 LangGraph인지 알 필요 없이 동일하게 동작한다.
@@ -6,7 +6,7 @@ FastAPI 라우터는 내부가 LangGraph인지 알 필요 없이 동일하게 �
 
 from typing import Any
 
-from src.application.agents.order_subgraph import build_order_subgraph
+from src.application.agents.order_agent import build_order_agent_runner
 from src.application.agents.supervisor import (
     EVENT_VOICE_START,
     EVENT_VOICE_TURN,
@@ -19,12 +19,12 @@ from src.domain.voice.order_dialog import OrderDialog
 class DialogOrderAgent:
     def __init__(self, dialog: OrderDialog, *, supervisor: Any | None = None):
         self._dialog = dialog
-        self._order_graph = build_order_subgraph(dialog)
-        self._supervisor = supervisor or build_supervisor_graph(order_graph=self._order_graph)
+        self._order_agent = build_order_agent_runner(dialog)
+        self._supervisor = supervisor or build_supervisor_graph(order_agent=self._order_agent)
 
     @property
-    def order_graph(self):
-        return self._order_graph
+    def order_agent(self):
+        return self._order_agent
 
     @property
     def supervisor_graph(self):

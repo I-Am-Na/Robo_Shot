@@ -1,8 +1,10 @@
 from datetime import datetime
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.mysql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.domain.ad.repositories import AdProductRepository
+from src.domain.ad.value_objects import AdItem
 from src.domain.alert.entities import ACTIVE_STATUSES, Alert
 from src.domain.alert.repositories import AlertRepository
 from src.domain.car.entities import Car
@@ -13,7 +15,14 @@ from src.domain.payment.entities import Payment
 from src.domain.payment.repositories import PaymentRepository
 from src.domain.robot_action.entities import RobotAction
 from src.domain.robot_action.repositories import RobotActionRepository
-from src.infrastructure.db.models import AlertModel, CarModel, PaymentModel, RobotActionModel, RobotStopModel
+from src.infrastructure.db.models import (
+    AdProductModel,
+    AlertModel,
+    CarModel,
+    PaymentModel,
+    RobotActionModel,
+    RobotStopModel,
+)
 
 
 def _to_entity(row: CarModel) -> Car:
@@ -277,3 +286,100 @@ class SqlAlchemyRobotStopRepository(RobotStopRepository):
 
     async def delete_all(self) -> int:
         return (await self._session.execute(delete(RobotStopModel))).rowcount
+
+
+def _to_ad_item(row: AdProductModel) -> AdItem:
+    return AdItem(
+        id=row.id,
+        search_document=row.search_document,
+        product_name=row.product_name,
+        category=row.category,
+        price=row.price,
+        image_url=row.image_url,
+        video_url=row.video_url,
+        ad_copy_hint=row.ad_copy_hint,
+        fallback_tts_template=row.fallback_tts_template,
+    )
+
+
+class SqlAlchemyAdProductRepository(AdProductRepository):
+    """MySQL ad_product 테이블 SQLAlchemy 리포지토리."""
+
+    def __init__(self, session: AsyncSession):
+        self._session = session
+
+    async def list_all(self, *, active_only: bool = True) -> list[AdItem]:
+        stmt = select(AdProductModel).order_by(AdProductModel.id.asc())
+        if active_only:
+            stmt = stmt.where(AdProductModel.is_active.is_(True))
+        rows = (await self._session.scalars(stmt)).all()
+        return [_to_ad_item(row) for row in rows]
+
+    async def get_active_by_ids(self, ad_ids: list[str]) -> dict[str, AdItem]:
+        cleaned = [str(ad_id).strip() for ad_id in ad_ids if str(ad_id).strip()]
+        if not cleaned:
+            return {}
+        stmt = select(AdProductModel).where(
+            AdProductModel.id.in_(cleaned),
+            AdProductModel.is_active.is_(True),
+        )
+        rows = (await self._session.scalars(stmt)).all()
+        return {row.id: _to_ad_item(row) for row in rows}
+
+    async def upsert_many(self, items: list[AdItem], *, updated_at: datetime) -> int:
+        if not items:
+            return 0
+        deduped: dict[str, AdItem] = {item.id: item for item in items}
+        ids = list(deduped.keys())
+        existing_rows = (
+            await self._session.scalars(select(AdProductModel).where(AdProductModel.id.in_(ids)))
+        ).all()
+        existing = {row.id: row for row in existing_rows}
+
+        for ad_id, item in deduped.items():
+            row = existing.get(ad_id)
+            if row is None:
+                self._session.add(
+                    AdProductModel(
+                        id=item.id,
+                        product_name=item.product_name,
+                        category=item.category,
+                        price=item.price,
+                        search_document=item.search_document,
+                        image_url=item.image_url,
+                        video_url=item.video_url,
+                        ad_copy_hint=item.ad_copy_hint,
+                        fallback_tts_template=item.fallback_tts_template,
+                        is_active=True,
+                        updated_at=updated_at,
+                    )
+                )
+            else:
+                row.product_name = item.product_name
+                row.category = item.category
+                row.price = item.price
+                row.search_document = item.search_document
+                row.image_url = item.image_url
+                row.video_url = item.video_url
+                row.ad_copy_hint = item.ad_copy_hint
+                row.fallback_tts_template = item.fallback_tts_template
+                row.is_active = True
+                row.updated_at = updated_at
+
+        await self._session.flush()
+        return len(deduped)
+
+    async def set_active(self, ad_id: str, is_active: bool, *, updated_at: datetime) -> bool:
+        result = await self._session.execute(
+            update(AdProductModel)
+            .where(AdProductModel.id == ad_id)
+            .values(is_active=is_active, updated_at=updated_at)
+        )
+        await self._session.flush()
+        return result.rowcount > 0
+
+    async def count(self, *, active_only: bool = False) -> int:
+        stmt = select(func.count()).select_from(AdProductModel)
+        if active_only:
+            stmt = stmt.where(AdProductModel.is_active.is_(True))
+        return int((await self._session.scalar(stmt)) or 0)

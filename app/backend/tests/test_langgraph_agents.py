@@ -1,4 +1,4 @@
-"""LangGraph Supervisor + OrderSubgraph + AdSubgraph 단위·통합 테스트."""
+"""LangGraph 단일 Supervisor + ad_agent + order_agent 단위·통합 테스트."""
 
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ from src.application.agents import (
     EVENT_CAR_ENTERED,
     EVENT_VOICE_START,
     EVENT_VOICE_TURN,
-    build_ad_subgraph,
-    build_order_subgraph,
+    build_ad_agent_runner,
+    build_order_agent_runner,
     build_supervisor_graph,
 )
 from src.application.voice.order_agent import DialogOrderAgent
@@ -111,7 +111,7 @@ async def test_supervisor_routes_car_entered_and_voice_events():
     now = datetime(2026, 12, 2, 10, 0, 0)
     context_service = ContextService(weather_client=_FakeWeatherClient(), clock=lambda: now)
     ad_llm = _FakeAdLLM()
-    ad_graph = build_ad_subgraph(
+    ad_agent = build_ad_agent_runner(
         context_service=context_service,
         store=_FakeAdStore([_sample_matched_ad()]),
         llm=ad_llm,
@@ -124,10 +124,12 @@ async def test_supervisor_routes_car_entered_and_voice_events():
             OrderExtraction(intent="confirm"),
         ]
     )
-    order_graph = build_order_subgraph(OrderDialog(extractor))
-    supervisor = build_supervisor_graph(ad_graph=ad_graph, order_graph=order_graph)
+    order_agent_runner = build_order_agent_runner(OrderDialog(extractor))
+    supervisor = build_supervisor_graph(ad_agent=ad_agent, order_agent=order_agent_runner)
 
-    # 1) car_entered -> ad_agent -> AdSubgraph
+    assert set(supervisor.nodes.keys()) == {"__start__", "supervisor", "ad_agent", "order_agent"}
+
+    # 1) car_entered -> ad_agent
     ad_out = await supervisor.ainvoke(
         {
             "event_type": EVENT_CAR_ENTERED,
@@ -153,7 +155,7 @@ async def test_supervisor_routes_car_entered_and_voice_events():
     assert rec.matched_ad.ad.product_name == "실리콘 발수 와이퍼"
     assert ad_llm.tts_called == 1
 
-    # 2) voice_start & voice_turn -> order_agent -> OrderSubgraph (via DialogOrderAgent)
+    # 2) voice_start & voice_turn -> order_agent (via DialogOrderAgent)
     order_agent = DialogOrderAgent(OrderDialog(extractor), supervisor=supervisor)
     s0 = order_agent.start("12가3456", saved_fuel_type=None)
     assert s0.phase == "collecting"
@@ -170,18 +172,18 @@ async def test_supervisor_routes_car_entered_and_voice_events():
 
 
 @pytest.mark.asyncio
-async def test_ad_subgraph_skips_llm_tts_when_no_match():
+async def test_ad_agent_skips_llm_tts_when_no_match():
     now = datetime(2026, 12, 2, 10, 0, 0)
     context_service = ContextService(weather_client=_FakeWeatherClient(), clock=lambda: now)
     ad_llm = _FakeAdLLM()
-    ad_graph = build_ad_subgraph(
+    ad_agent = build_ad_agent_runner(
         context_service=context_service,
         store=_FakeAdStore([]),
         llm=ad_llm,
         clock=lambda: now,
     )
 
-    out = await ad_graph.ainvoke(
+    rec = await ad_agent(
         {
             "session_id": "empty-1",
             "image_bytes": None,
@@ -192,14 +194,13 @@ async def test_ad_subgraph_skips_llm_tts_when_no_match():
             "created_at": now,
         }
     )
-    rec = out["recommendation"]
     assert rec.status == "fallback"
     assert rec.matched_ad is None
     assert rec.used_fallback_tts is True
     assert ad_llm.tts_called == 0
 
 
-def test_order_subgraph_wraps_errors_in_voice_service_error():
+def test_order_agent_wraps_errors_in_voice_service_error():
     agent = DialogOrderAgent(OrderDialog(_BrokenOrderExtractor()))
     s0 = agent.start("12가3456", None)
     with pytest.raises(VoiceServiceError):
@@ -221,16 +222,33 @@ async def test_supervisor_supports_extra_agent_extension_and_rejects_unknown_eve
     cs_builder.add_edge("answer_cs", END)
     cs_graph = cs_builder.compile()
 
-    supervisor = build_supervisor_graph(extra_agents={"cs_inquiry": cs_graph})
+    def safety_notice(payload: dict) -> dict:
+        return {"notice": f"안전 안내: {payload['zone']}"}
 
-    out = await supervisor.ainvoke(
+    supervisor = build_supervisor_graph(
+        extra_agents={
+            "cs_inquiry": cs_graph,
+            "safety_notice": safety_notice,
+        }
+    )
+
+    out_subgraph = await supervisor.ainvoke(
         {
             "event_type": "cs_inquiry",
             "extra_input": {"question": "영수증은 어디서 보나요?"},
         }
     )
-    assert out["route"] == "extra_cs_inquiry"
-    assert out["extra_output"]["answer"] == "안내: 영수증은 어디서 보나요?"
+    assert out_subgraph["route"] == "extra_cs_inquiry"
+    assert out_subgraph["extra_output"]["answer"] == "안내: 영수증은 어디서 보나요?"
+
+    out_callable = await supervisor.ainvoke(
+        {
+            "event_type": "safety_notice",
+            "extra_input": {"zone": "1번 주유기"},
+        }
+    )
+    assert out_callable["route"] == "extra_safety_notice"
+    assert out_callable["extra_output"]["notice"] == "안전 안내: 1번 주유기"
 
     with pytest.raises(ValueError, match="지원하지 않는 Supervisor event_type"):
         await supervisor.ainvoke({"event_type": "unknown_event"})
