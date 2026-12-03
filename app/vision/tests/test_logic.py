@@ -523,3 +523,21 @@ def test_snapshot_failure_still_reports():
     for i in range(10):
         p.process("frame", i * 0.1)
     assert sender.calls == [Report("12가3456", 1, True, "new")] and sender.calls[0].snapshot is None
+
+
+def test_report_bbox_is_from_current_frame_not_majority_state():
+    """다수결로 '정차'가 확정돼도, 사진(지금 프레임)과 맞는 지금 박스를 보낸다."""
+    stab = Stabilizer(stable_frames=3, window=2.0, resend_interval=0)
+    obs = [Observation("12가3456", 1, True, t / 10, bbox=(10, 60, 40, 90), car_bbox=(5, 55, 45, 95)) for t in range(3)]
+    stab.update(obs[:2], 0.1)
+    moved = Observation("12가3456", 1, True, 0.2, bbox=(12, 60, 42, 90), car_bbox=(7, 55, 47, 95))
+    reports = stab.update([moved], 0.2)
+    assert reports and reports[0].bbox == (7, 55, 47, 95)
+
+
+def test_report_bbox_none_when_car_not_seen_this_frame():
+    """확정되는 프레임에 이 차 관측이 없으면 (예전 박스 대신) None."""
+    stab = Stabilizer(stable_frames=3, window=2.0, resend_interval=0)
+    obs = [Observation("12가3456", 1, True, t / 10, bbox=(10, 60, 40, 90), car_bbox=(5, 55, 45, 95)) for t in range(3)]
+    reports = stab.update(obs, 0.25)          # 마지막 관측 0.2초, 지금 0.25초 프레임엔 이 차 없음
+    assert reports == [Report("12가3456", 1, True, "new")] and reports[0].bbox is None

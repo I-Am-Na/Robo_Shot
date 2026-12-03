@@ -105,7 +105,8 @@ class Stabilizer:
                 continue
             self._prev[plate] = last
             self._sent[plate] = (state, now)
-            bbox = next((o.car_bbox for o in reversed(recent) if (o.line_num, o.is_line) == state and o.car_bbox), None)
+            # 사진은 지금 프레임이므로 박스도 지금 프레임의 이 차 관측에서만 (지금 안 보였으면 None → 서버가 화면 전체로 분석)
+            bbox = hist[-1].car_bbox if hist[-1].t == now else None
             reports.append(Report(car_num=plate, line_num=state[0], is_line=state[1], reason=reason, bbox=bbox))
 
         reports += self._forget(now)
