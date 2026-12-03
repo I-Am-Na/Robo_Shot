@@ -26,6 +26,9 @@ setup(
             "fueling_action_server = robo_shot_bridge.fueling_action_server:main",
             "fuel_motion_server = robo_shot_bridge.fuel_motion_server:main",
             "robot_control = robo_shot_bridge.robot_control:main",
+            "cap_open_steps = robo_shot_bridge.cap_open:main",
+            "holder_dots = robo_shot_bridge.dot_vision:main",
+            "analyze_video = robo_shot_bridge.video_record:main",
         ],
     },
 )

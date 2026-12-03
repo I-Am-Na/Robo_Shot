@@ -1,5 +1,5 @@
 """Read OnRobot RG2 gripper feedback (width, grip detected) over Modbus TCP."""
-# OnRobot RG2 그리퍼 상태(폭, 잡기 감지)를 Modbus TCP 로 읽기만 합니다. 그리퍼 명령은 보내지 않습니다.
+# OnRobot RG2 그리퍼 상태(폭, 잡기 감지)를 Modbus TCP 로 읽습니다. 명령은 부분 열기(move)만 보냅니다.
 # 참고: ~/robotpractice/compare_gripper_width.py (같은 레지스터, 실측 확인)
 # 그리퍼 열고 닫기는 여전히 두산 디지털 출력(robot_motion.DoosanMotion._grip)으로 한다.
 
@@ -9,6 +9,10 @@ import threading
 RG2_HOST = '192.168.1.1'  # OnRobot Compute Box
 RG2_PORT = 502
 RG2_SLAVE_ID = 65
+COMMAND_REGISTER_ADDRESS = 0  # [목표 힘(0.1N), 목표 폭(0.1mm), 제어]
+CONTROL_GRIP_WITH_OFFSET = 16  # 손가락 끝 오프셋을 반영한 폭으로 이동
+MAX_WIDTH_MM = 110.0
+MAX_FORCE_N = 40.0
 STATUS_REGISTER_ADDRESS = 258
 STATUS_REGISTER_COUNT = 18
 BUSY_BIT = 1 << 0  # 손가락이 움직이는 중
@@ -73,6 +77,26 @@ class RG2Feedback:
         if not self._client.connected and not self._client.connect():
             raise RG2FeedbackError(f'Could not connect to the RG2 Modbus endpoint {self.host}:{self.port}.')
         return self._client
+
+    def move(self, width_mm: float, force_n: float) -> None:
+        """Command the fingers to width_mm (fingertip offset included); does not wait."""
+        if not (0.0 <= width_mm <= MAX_WIDTH_MM and 0.0 < force_n <= MAX_FORCE_N):
+            raise ValueError(f'RG2 width {width_mm} mm / force {force_n} N out of range.')
+        values = [round(force_n * 10), round(width_mm * 10), CONTROL_GRIP_WITH_OFFSET]
+        with self._lock:
+            client = self._connect()
+            try:
+                try:
+                    response = client.write_registers(
+                        address=COMMAND_REGISTER_ADDRESS, values=values, slave=self.slave_id)
+                except TypeError:  # pymodbus 3.10+
+                    response = client.write_registers(
+                        address=COMMAND_REGISTER_ADDRESS, values=values, device_id=self.slave_id)
+            except Exception as error:  # noqa: BLE001
+                client.close()
+                raise RG2FeedbackError(f'RG2 command failed: {error}') from error
+            if response.isError():
+                raise RG2FeedbackError(f'RG2 command failed: {response}')
 
     def read(self) -> RG2State:
         """Read the RG2 status registers once."""

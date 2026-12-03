@@ -1,7 +1,7 @@
 """손목 카메라로 주유캡 손잡이 바 방향을 재서, 그리퍼를 TCP 기준 몇 도(rz) 돌려야 하는지 계산한다.
 
 모델 (app/wrist/README.md "캡 손잡이 각도")
-  wrist_yolo11s_v8.pt  : 캡 박스 (fuel_cap_attached 등)
+  wrist_yolo11s_v12.pt  : 캡 박스 (fuel_cap_attached 등)
   cap_handle_obb_v2.pt : 손잡이 바 회전 박스 (OBB)  → 중심이 캡 박스 안에 있는 바만 쓴다
 
 계산
@@ -28,6 +28,8 @@ import numpy as np
 
 COLOR_TOPIC = "/camera/color/image_raw"
 FLANGE_FRAME = "link_6"  # 두산 플랜지 TF 프레임
+BASE_FRAME = "base_link"  # 두산 베이스 TF 프레임 (미리보기 십자가를 현재 자세로 다시 투영할 때 쓴다)
+MARKER_SIZE_PX = 28
 CAMERA_OPTICAL_FRAME = "camera_color_optical_frame"
 INFO_TOPIC = "/camera/color/camera_info"
 DEPTH_TOPIC = "/camera/aligned_depth_to_color/image_raw"  # 컬러에 정렬된 깊이 (mm, uint16)
@@ -35,7 +37,7 @@ DEPTH_MIN_MM, DEPTH_MAX_MM = 50.0, 3000.0
 DEPTH_MIN_PIXELS = 20  # 손잡이 영역에서 유효한 깊이 픽셀이 이보다 적으면 깊이 없음
 CAP_BOX_DEPTH_FRACTION = 0.5  # 캡 박스 깊이는 박스 가운데 이 비율(가로·세로) 영역에서만 잰다
 
-DETECT_MODEL = "wrist_yolo11s_v8.pt"
+DETECT_MODEL = "wrist_yolo11s_v12.pt"
 HANDLE_MODEL = "cap_handle_obb_v2.pt"
 IMGSZ = 960
 DETECT_CONF = 0.25  # 캡 박스는 손잡이 오검출을 거르는 데만 쓴다. 실물에서 비스듬히 보면 캡이 0.41 근처라 0.4 는 들쭉날쭉
@@ -46,6 +48,19 @@ MIN_FOUND = 3  # 이 중 손잡이를 찾아야 하는 최소 횟수
 MAX_ANGLE_SPREAD_DEG = 10.0  # 프레임 사이 바 방향 차이가 이보다 크면 믿지 않는다
 FRAME_TIMEOUT_S = 3.0
 TF_TIMEOUT_S = 3.0
+# 주유구 커버 열기 (cover_open): 닫힌 커버 박스와 '누르는 곳'(door_push_point)을 본다
+COVER_CONF = 0.5  # 커버·누르는 곳 박스는 이 신뢰도 이상만 쓴다 (캡 박스용 DETECT_CONF 보다 엄격)
+COVER_CLOSED_CLASS = "fuel_door_closed"
+COVER_OPEN_CLASS = "fuel_door_open"
+COVER_PUSH_CLASS = "door_push_point"
+COVER_PLANE_FRACTION = 0.5  # 커버 평면은 박스 가운데 이 비율(가로·세로) 영역의 깊이 점으로 맞춘다
+COVER_PLANE_STEP_PX = 4
+COVER_DEPTH_MIN_MM, COVER_DEPTH_MAX_MM = 100.0, 1500.0
+COVER_PLANE_MIN_POINTS = 50
+COVER_PUSH_WINDOW_PX = 3  # 누르는 곳 깊이는 중심 ±이 픽셀 창의 중앙값
+# 주유건 삽입 (pump_fuel): 열린 입구와 노즐 끝
+NOZZLE_CONF = 0.4
+NOZZLE_PLANE_DEPTH_BAND_MM = 60.0  # 고리의 깊이 중앙값에서 이 이상 벗어난 점은 배경으로 본다
 PREVIEW_TOPIC = "/robo_shot/cap_vision/preview"
 PREVIEW_WINDOW = "cap_vision"
 PREVIEW_PERIOD_S = 0.1  # 미리보기 최대 10fps (검출이 느리면 그만큼 느려진다)
@@ -212,6 +227,48 @@ def camera_to_tcp_rotation(flange_to_camera: np.ndarray, base_to_tcp: np.ndarray
     return np.linalg.inv(flange_to_tcp) @ flange_to_camera
 
 
+def fit_plane(points) -> tuple:
+    """카메라 좌표 점들(mm)에 평면을 맞춘다 → (중심, 카메라(원점) 쪽을 향한 법선, 중앙값 잔차 mm)."""
+    pts = np.asarray(points, dtype=float)
+    center = pts.mean(axis=0)
+    normal = np.linalg.svd(pts - center)[2][2]
+    if float(normal @ -center) < 0.0:
+        normal = -normal  # 카메라(원점) 쪽을 향하게
+    residual = float(np.median(np.abs((pts - center) @ normal)))
+    return center, normal, residual
+
+
+def depth_points_in_box(depth, box, intrinsics, fraction=COVER_PLANE_FRACTION, step=COVER_PLANE_STEP_PX,
+                        depth_min=COVER_DEPTH_MIN_MM, depth_max=COVER_DEPTH_MAX_MM) -> np.ndarray:
+    """박스 가운데 fraction 영역의 유효한 깊이 점을 카메라 좌표(mm) N x 3 으로."""
+    fx, fy, cx, cy = intrinsics
+    x1, y1, x2, y2 = box
+    w, h = x2 - x1, y2 - y1
+    margin = (1.0 - fraction) / 2.0
+    height, width = depth.shape[:2]
+    points = []
+    for v in range(max(0, int(y1 + margin * h)), min(height, int(y2 - margin * h)), step):
+        for u in range(max(0, int(x1 + margin * w)), min(width, int(x2 - margin * w)), step):
+            z = float(depth[v, u])
+            if depth_min < z < depth_max:
+                points.append(((u - cx) * z / fx, (v - cy) * z / fy, z))
+    return np.array(points).reshape(-1, 3)
+
+
+@dataclass
+class CoverView:
+    """주유구 커버 보기 결과 (여러 프레임 종합)."""
+
+    closed: int = 0  # 닫힌 커버가 보인 프레임 수
+    opened: int = 0  # 열린 커버가 보인 프레임 수
+    frames: int = 0
+    push: tuple | None = None  # 누르는 곳 (x px, y px, 깊이 mm)
+    push_frames: int = 0
+    normal: np.ndarray | None = None  # 커버 평면 법선 (카메라 좌표, 카메라 쪽)
+    plane_residual_mm: float = 0.0
+    plane_points: int = 0
+
+
 @dataclass
 class Analysis:
     """프레임 1장의 검출 결과."""
@@ -222,7 +279,75 @@ class Analysis:
     chosen: tuple | None = None  # 캡 안의 손잡이 (bars 원소)
 
 
-def draw_analysis(frame, analysis: Analysis, lines=()) -> np.ndarray:
+def spout_tip(boxes, min_conf: float = NOZZLE_CONF):
+    """검출 박스 [(x1, y1, x2, y2, 이름, 신뢰도)] 에서 노즐 끝 픽셀 (u, v). 없으면 None.
+
+    nozzle_spout 박스의 긴 변 양 끝 중 손잡이(nozzle_grip)에서 먼 쪽. 손잡이가 안 보이면 박스 중심.
+    """
+    spouts = [b for b in boxes if b[4] == "nozzle_spout" and b[5] >= min_conf]
+    if not spouts:
+        return None
+    x1, y1, x2, y2 = max(spouts, key=lambda b: b[5])[:4]
+    cx, cy = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+    grips = [b for b in boxes if b[4] == "nozzle_grip" and b[5] >= min_conf]
+    if not grips:
+        return cx, cy
+    grip = max(grips, key=lambda b: b[5])
+    gx, gy = (grip[0] + grip[2]) / 2.0, (grip[1] + grip[3]) / 2.0
+    ends = [(x1, cy), (x2, cy)] if (x2 - x1) >= (y2 - y1) else [(cx, y1), (cx, y2)]
+    return max(ends, key=lambda e: (e[0] - gx) ** 2 + (e[1] - gy) ** 2)
+
+
+def inlet_ring_points(depth, box, intrinsics, step: int = 3) -> np.ndarray:
+    """입구 박스 둘레 고리(1.8배 안, 1.15배 밖)의 깊이를 카메라 좌표 점(mm)으로. 면과 다른 깊이(배경)는 뺀다."""
+    fx, fy, ppx, ppy = intrinsics
+    x1, y1, x2, y2 = box
+    w, h = x2 - x1, y2 - y1
+    cx, cy = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+    u, v = np.meshgrid(np.arange(int(cx - 0.9 * w), int(cx + 0.9 * w), step),
+                       np.arange(int(cy - 0.9 * h), int(cy + 0.9 * h), step))
+    inside_image = (u >= 0) & (u < depth.shape[1]) & (v >= 0) & (v < depth.shape[0])
+    ring = inside_image & ~((np.abs(u - cx) < 0.575 * w) & (np.abs(v - cy) < 0.575 * h))
+    u, v = u[ring], v[ring]
+    z = depth[v, u].astype(float)
+    use = (z > COVER_DEPTH_MIN_MM) & (z < COVER_DEPTH_MAX_MM)
+    u, v, z = u[use], v[use], z[use]
+    if z.size == 0:
+        return np.empty((0, 3))
+    use = np.abs(z - np.median(z)) < NOZZLE_PLANE_DEPTH_BAND_MM
+    u, v, z = u[use], v[use], z[use]
+    return np.column_stack([(u - ppx) / fx * z, (v - ppy) / fy * z, z])
+
+
+@dataclass
+class InletView:
+    center: np.ndarray  # 입구 중심 (카메라 좌표 mm)
+    normal: np.ndarray  # 입구 면 법선, 카메라 쪽 (카메라 좌표)
+    residual_mm: float
+    points: int
+
+
+def inlet_from_depth(depth, box, intrinsics) -> InletView:
+    """입구 둘레 면에 평면을 맞추고, 박스 중심 시선과 만나는 점을 입구 중심으로 (구멍 안쪽 깊이에 안 속게)."""
+    points = inlet_ring_points(depth, box, intrinsics)
+    if len(points) < COVER_PLANE_MIN_POINTS:
+        raise CapVisionError(f"입구 둘레 depth 점 부족 ({len(points)})")
+    center, normal, residual = fit_plane(points)
+    fx, fy, ppx, ppy = intrinsics
+    ray = np.array([((box[0] + box[2]) / 2.0 - ppx) / fx, ((box[1] + box[3]) / 2.0 - ppy) / fy, 1.0])
+    return InletView(ray * float(center @ normal) / float(ray @ normal), normal, residual, len(points))
+
+
+def project_point(point_base, base_to_camera: np.ndarray, intrinsics):
+    """베이스 좌표 점(mm)을 영상 픽셀 (u, v) 로. 카메라 뒤쪽이면 None."""
+    fx, fy, cx, cy = intrinsics
+    p = np.linalg.inv(base_to_camera) @ np.append(np.asarray(point_base, dtype=float), 1.0)
+    if p[2] <= 1.0:
+        return None
+    return float(fx * p[0] / p[2] + cx), float(fy * p[1] / p[2] + cy)
+
+
+def draw_analysis(frame, analysis: Analysis, lines=(), markers=()) -> np.ndarray:
     """검출 결과를 그린 새 이미지. 초록=캡, 회색=다른 부품, 노랑=손잡이 후보, 빨강=선택된 손잡이와 방향."""
     import cv2
 
@@ -246,6 +371,13 @@ def draw_analysis(frame, analysis: Analysis, lines=()) -> np.ndarray:
         cv2.circle(img, (int(cx), int(cy)), 5, (0, 0, 255), -1)
         cv2.putText(img, f"handle {deg:.1f}deg w={width:.0f}px conf {conf:.2f}", (int(cx) + 10, int(cy) - 10),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2, cv2.LINE_AA)
+    height, width = img.shape[:2]
+    for u, v, label, color in markers:  # 목표 십자가. 화면 밖이면 가장자리에 (off) 로 표시
+        inside_image = 0 <= u < width and 0 <= v < height
+        pu, pv = int(min(max(u, 12), width - 12)), int(min(max(v, 12), height - 12))
+        cv2.drawMarker(img, (pu, pv), color, cv2.MARKER_CROSS, MARKER_SIZE_PX, 2, cv2.LINE_AA)
+        cv2.putText(img, label if inside_image else f"{label} (off)", (pu + 14, max(pv - 10, 12)),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2, cv2.LINE_AA)
     for i, text in enumerate(lines):
         y = 28 + 28 * i
         cv2.putText(img, text, (10, y), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 4, cv2.LINE_AA)
@@ -317,6 +449,7 @@ class CapHandleVision:
         self._header = None
         self._seq = 0
         self._status = "waiting"  # 미리보기에 함께 보일 최근 측정 결과
+        self._markers = []  # 미리보기에 십자가로 그릴 목표들 [(frame, 점 mm, 이름, BGR)]. set_markers 참고
 
         self.node = rclpy.create_node("robo_shot_cap_vision", namespace=robot_id)
         self.node.create_subscription(Image, COLOR_TOPIC, self._on_color, qos_profile_sensor_data)
@@ -332,6 +465,8 @@ class CapHandleVision:
         self._spin_thread = threading.Thread(target=self._executor.spin, daemon=True)
         self._spin_thread.start()
 
+        self._last_preview = None  # 녹화(video_record)가 쓰는 마지막 미리보기 화면
+        self._recorder = None
         self._preview_stop = threading.Event()
         self._preview_thread = None
         if preview:
@@ -361,6 +496,44 @@ class CapHandleVision:
             time.sleep(0.01)
         return self._intrinsics
 
+    def set_markers(self, markers) -> None:
+        """미리보기에 십자가로 그릴 점들. markers = [(frame, (x, y, z) mm, 이름, (B, G, R))].
+
+        frame 'base' = 베이스에 고정된 점 (목표), 'flange' = 플랜지 좌표의 점 (로봇과 함께 움직이는 손끝 축 등).
+        프레임마다 TF 로 읽은 현재 자세로 다시 투영하므로 로봇이 움직이는 동안에도 목표에 붙어 있다.
+        """
+        with self._lock:
+            self._markers = [(f, np.asarray(p, dtype=float), name, tuple(color)) for f, p, name, color in markers]
+
+    def clear_markers(self) -> None:
+        self.set_markers([])
+
+    def _project_markers(self):
+        """지금 로봇 자세로 십자가들을 영상 픽셀로 → [(u, v, 이름, 색)]. TF·보정이 없으면 빈 목록."""
+        with self._lock:
+            markers = list(self._markers)
+        if not markers or self._intrinsics is None:
+            return []
+        from rclpy.duration import Duration
+        from rclpy.time import Time
+
+        try:
+            t = self._tf.lookup_transform(BASE_FRAME, FLANGE_FRAME, Time(), timeout=Duration(seconds=0.05))
+            q, v = t.transform.rotation, t.transform.translation
+            base_to_flange = np.eye(4)
+            base_to_flange[:3, :3] = quaternion_to_rotation(q.x, q.y, q.z, q.w)
+            base_to_flange[:3, 3] = np.array([v.x, v.y, v.z]) * 1000.0
+            base_to_camera = base_to_flange @ self.flange_to_camera_pose()
+        except Exception:  # noqa: BLE001 - tf2 예외 종류가 여러 개. 못 읽으면 십자가만 생략
+            return []
+        shown = []
+        for frame, point, name, color in markers:
+            base_point = point if frame == "base" else (base_to_flange @ np.append(point, 1.0))[:3]
+            pixel = project_point(base_point, base_to_camera, self._intrinsics)
+            if pixel is not None:
+                shown.append((pixel[0], pixel[1], name, color))
+        return shown
+
     def set_status(self, text: str) -> None:
         """미리보기 화면 위쪽에 보일 문구 (영문·숫자만 그려진다)."""
         self._status = text
@@ -369,6 +542,10 @@ class CapHandleVision:
         if self._models is None:
             if self._model_dir is None:
                 raise CapVisionError("app/wrist/models 폴더를 찾지 못했습니다. vision_model_dir 파라미터를 지정하세요.")
+            missing = [name for name in (DETECT_MODEL, HANDLE_MODEL) if not (self._model_dir / name).is_file()]
+            if missing:  # 없는 파일을 넘기면 ultralytics 가 GitHub 에서 받으려 한다
+                self._model_error = f"model file missing: {', '.join(missing)}"
+                raise CapVisionError(f"모델 파일이 없습니다: {', '.join(missing)} ({self._model_dir})")
             try:
                 from ultralytics import YOLO
             except ImportError as e:
@@ -544,6 +721,70 @@ class CapHandleVision:
         self.set_status(f"{label} depth {depth_mm:.0f}mm ({len(found)}/{FRAME_COUNT})")
         return cx, cy, depth_mm, box
 
+    def count_class(self, name: str, min_conf: float) -> tuple:
+        """멈춘 상태에서 name 클래스가 min_conf 이상으로 보인 프레임 수 → (본 프레임 수, 전체 프레임 수, 최고 신뢰도)."""
+        self.set_status(f"checking {name}...")
+        found, best = 0, 0.0
+        for frame in self._fresh_frames(FRAME_COUNT):
+            hits = [b[5] for b in self.analyze(frame).boxes if b[4] == name and b[5] >= min_conf]
+            found += bool(hits)
+            best = max([best, *hits])
+        self.set_status(f"{name} {found}/{FRAME_COUNT} (best conf {best:.2f})")
+        return found, FRAME_COUNT, best
+
+    def measure_inlet_3d(self) -> InletView:
+        """멈춘 상태에서 열린 주유구 입구(fuel_inlet)를 여러 프레임으로 재 중심·법선(카메라 좌표)을 돌려준다."""
+        self.set_status("measuring inlet...")
+        boxes, depth_used = [], None
+        for frame, depth in self._fresh_frames_with_depth(FRAME_COUNT):
+            hits = [b for b in self.analyze(frame).boxes if b[4] == "fuel_inlet" and b[5] >= NOZZLE_CONF]
+            if hits and depth is not None:
+                boxes.append(max(hits, key=lambda b: b[5])[:4])
+                depth_used = depth
+        if len(boxes) < MIN_FOUND:
+            raise CapVisionError(f"열린 입구(fuel_inlet)를 찾지 못했습니다 ({len(boxes)}/{FRAME_COUNT} 프레임).")
+        return inlet_from_depth(depth_used, np.median(np.array(boxes), axis=0), self.intrinsics())
+
+    def measure_spout_tip(self):
+        """노즐 끝 픽셀 (u, v) 의 중앙값. 3번 중 2번 이상 못 찾으면 None."""
+        tips = [spout_tip(self.analyze(frame).boxes) for frame in self._fresh_frames(3)]
+        tips = [t for t in tips if t is not None]
+        return tuple(np.median(np.array(tips), axis=0)) if len(tips) >= 2 else None
+
+    def measure_cover_3d(self, count: int = FRAME_COUNT) -> CoverView:
+        """멈춘 상태에서 닫힌/열린 커버, 누르는 곳(위치+깊이), 커버 평면 법선을 여러 프레임(count)으로 확정한다."""
+        self.set_status("measuring cover...")
+        view = CoverView(frames=count)
+        pushes, last_closed = [], None
+        for frame, depth in self._fresh_frames_with_depth(count):
+            boxes = [b for b in self.analyze(frame).boxes if b[5] >= COVER_CONF]
+            closed = [b for b in boxes if b[4] == COVER_CLOSED_CLASS]
+            view.closed += bool(closed)
+            view.opened += any(b[4] == COVER_OPEN_CLASS for b in boxes)
+            if closed and depth is not None:
+                last_closed = (max(closed, key=lambda b: b[5])[:4], depth)
+            push = [b for b in boxes if b[4] == COVER_PUSH_CLASS]
+            if push and depth is not None:
+                x1, y1, x2, y2 = max(push, key=lambda b: b[5])[:4]
+                u, v = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+                r = COVER_PUSH_WINDOW_PX
+                h, w = depth.shape[:2]
+                region = depth[max(0, int(round(v)) - r):min(h, int(round(v)) + r + 1),
+                               max(0, int(round(u)) - r):min(w, int(round(u)) + r + 1)].astype(float).ravel()
+                region = region[(region > COVER_DEPTH_MIN_MM) & (region < COVER_DEPTH_MAX_MM)]
+                if region.size:
+                    pushes.append((u, v, float(np.median(region))))
+        view.push_frames = len(pushes)
+        if pushes:
+            view.push = tuple(float(np.median([p[i] for p in pushes])) for i in range(3))
+        if last_closed is not None:
+            points = depth_points_in_box(last_closed[1], last_closed[0], self.intrinsics())
+            view.plane_points = len(points)
+            if len(points) >= COVER_PLANE_MIN_POINTS:
+                _, view.normal, view.plane_residual_mm = fit_plane(points)
+        self.set_status(f"cover closed {view.closed} open {view.opened} push {view.push_frames}/{count}")
+        return view
+
     def measure_bar_deg(self) -> float:
         """멈춘 상태에서 바 방향(영상 기준 0~180°)을 여러 프레임으로 확정."""
         return self.measure_handle()[2]
@@ -563,11 +804,13 @@ class CapHandleVision:
             last_seq = seq
             lines = [self._status]
             try:
-                img = draw_analysis(frame, self.analyze(frame), lines)
+                img = draw_analysis(frame, self.analyze(frame), lines, self._project_markers())
             except CapVisionError as e:
-                img = draw_analysis(frame, Analysis(), lines + [f"no detection: {self._model_error or e}"])
+                img = draw_analysis(frame, Analysis(), lines + [f"no detection: {self._model_error or e}"],
+                                    self._project_markers())
             except Exception as e:  # noqa: BLE001 - 미리보기 오류로 측정이 멈추지 않게
                 img = draw_analysis(frame, Analysis(), lines + [f"preview error: {type(e).__name__}"])
+            self._last_preview = img
             if self._preview_pub is not None:
                 msg = self._bridge.cv2_to_imgmsg(img, encoding="bgr8")
                 msg.header = header
@@ -612,7 +855,27 @@ class CapHandleVision:
         pose[:3, 3] = np.array([v.x, v.y, v.z]) * 1000.0  # TF 는 m
         return pose
 
+    def start_recording(self, directory=None):
+        """손목 카메라 녹화를 시작한다 (video_record.Recorder). 녹화 폴더를 돌려준다."""
+        from robo_shot_bridge.video_record import Recorder
+
+        if self._recorder is None:
+            self._recorder = Recorder(self, directory)
+            print(f"Recording the wrist camera to {self._recorder.directory}", flush=True)
+        return self._recorder.directory
+
+    def stop_recording(self) -> None:
+        if self._recorder is not None:
+            self._recorder.stop()
+            self._recorder = None
+
+    def mark_event(self, text: str) -> None:
+        """녹화 중이면 frames.csv 의 event 칸에 남긴다 (동작 시작·끝 등)."""
+        if self._recorder is not None:
+            self._recorder.mark_event(text)
+
     def destroy(self) -> None:
+        self.stop_recording()
         self._preview_stop.set()
         if self._preview_thread is not None:
             self._preview_thread.join(timeout=5.0)

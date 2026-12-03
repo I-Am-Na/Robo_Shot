@@ -229,7 +229,7 @@ API 문서: 서버 실행 후 `http://<서버>:8000/docs`
 | 4 | PumpPick | 노즐 집기 `pump_pick` | 주유구 연결 |
 | 5 | PumpFuel | 노즐 넣기 `pump_fuel` | 주유구 연결 |
 | 6 | Dispense | **모의 주유**: 결제 금액까지 금액·리터를 올리며 보고 | 주유 중 |
-| 7 | PumpPlace | 노즐 빼서 반납 `pump_place` | 연결 해제 |
+| 7 | PumpStore | 노즐 빼서 반납 `pump_store` | 연결 해제 |
 | 8 | CapPick | 캡 집기 `cap_pick` | 연결 해제 |
 | 9 | CapClose | 캡 닫기 `cap_close` | 연결 해제 |
 | 10 | CoverClose | 커버 닫기 `cover_close` | 연결 해제 |

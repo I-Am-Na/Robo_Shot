@@ -1,6 +1,6 @@
 """로봇 동작 액션 서버: 주유 11단계를 단계마다 별도 액션으로 연다.
 
-  /robo_shot/arm/cover_open   CoverOpen      /robo_shot/arm/pump_place  PumpPlace
+  /robo_shot/arm/cover_open   CoverOpen      /robo_shot/arm/pump_store  PumpStore
   /robo_shot/arm/cap_open     CapOpen        /robo_shot/arm/cap_pick    CapPick
   /robo_shot/arm/cap_store    CapStore       /robo_shot/arm/cap_close   CapClose
   /robo_shot/arm/pump_pick    PumpPick       /robo_shot/arm/cover_close CoverClose
