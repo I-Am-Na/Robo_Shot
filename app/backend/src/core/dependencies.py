@@ -22,6 +22,7 @@ from src.application.robot_action.use_cases import (
     ListRobotActionsUseCase,
     UpdateRobotActionUseCase,
 )
+from src.application.robot_action_log.use_cases import CreateRobotActionLogUseCase, ListRobotActionLogsUseCase
 from src.application.alert.use_cases import (
     AcknowledgeAlertUseCase,
     ListAlertsUseCase,
@@ -135,6 +136,14 @@ def get_today_stats_use_case(session: AsyncSession = Depends(get_session)) -> Ge
 
 def get_list_robot_actions_use_case(session: AsyncSession = Depends(get_session)) -> ListRobotActionsUseCase:
     return ListRobotActionsUseCase(SqlAlchemyUnitOfWork(session))
+
+
+def get_create_robot_action_log_use_case(session: AsyncSession = Depends(get_session)) -> CreateRobotActionLogUseCase:
+    return CreateRobotActionLogUseCase(SqlAlchemyUnitOfWork(session), clock=now_local)
+
+
+def get_list_robot_action_logs_use_case(session: AsyncSession = Depends(get_session)) -> ListRobotActionLogsUseCase:
+    return ListRobotActionLogsUseCase(SqlAlchemyUnitOfWork(session))
 
 
 def get_reset_data_use_case(session: AsyncSession = Depends(get_session)) -> ResetDataUseCase:

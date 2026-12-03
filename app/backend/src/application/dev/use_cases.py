@@ -12,6 +12,7 @@ class ResetResult:
     cars: int  # status: 상태를 비운 차량 수 / all: 삭제한 차량 수
     payments: int
     robot_actions: int
+    robot_action_logs: int = 0
     alerts: int = 0
     robot_stops: int = 0
 
@@ -32,6 +33,7 @@ class ResetDataUseCase:
         try:
             alerts = await self._uow.alerts.delete_all()  # 관리자 호출도 테스트 데이터라 함께 지운다
             robot_stops = await self._uow.robot_stops.delete_all()  # 긴급 정지 기록도 (로봇 reset 은 브리지가)
+            robot_action_logs = await self._uow.robot_action_logs.delete_all()  # robot_action FK 때문에 먼저 삭제
             robot_actions = await self._uow.robot_actions.delete_all()
             if scope == "status":
                 payments = 0
@@ -43,4 +45,7 @@ class ResetDataUseCase:
         except Exception:
             await self._uow.rollback()
             raise
-        return ResetResult(scope=scope, cars=cars, payments=payments, robot_actions=robot_actions, alerts=alerts, robot_stops=robot_stops)
+        return ResetResult(
+            scope=scope, cars=cars, payments=payments, robot_actions=robot_actions,
+            robot_action_logs=robot_action_logs, alerts=alerts, robot_stops=robot_stops,
+        )

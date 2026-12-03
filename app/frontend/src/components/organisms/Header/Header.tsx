@@ -16,6 +16,9 @@ export function Header() {
         <NavLink to="/" end className={({ isActive }) => (isActive ? styles.active : styles.link)}>
           대시보드
         </NavLink>
+        <NavLink to="/history" className={({ isActive }) => (isActive ? styles.active : styles.link)}>
+          주유 기록
+        </NavLink>
         <a href="/kiosk/1" target="_blank" rel="noreferrer" className={styles.link}>
           고객 화면 1번 ↗
         </a>

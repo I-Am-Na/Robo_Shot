@@ -15,11 +15,14 @@ from src.domain.payment.entities import Payment
 from src.domain.payment.repositories import PaymentRepository
 from src.domain.robot_action.entities import RobotAction
 from src.domain.robot_action.repositories import RobotActionRepository
+from src.domain.robot_action_log.entities import RobotActionLog
+from src.domain.robot_action_log.repositories import RobotActionLogRepository
 from src.infrastructure.db.models import (
     AdProductModel,
     AlertModel,
     CarModel,
     PaymentModel,
+    RobotActionLogModel,
     RobotActionModel,
     RobotStopModel,
 )
@@ -184,6 +187,36 @@ class SqlAlchemyRobotActionRepository(RobotActionRepository):
             stmt = stmt.where(RobotActionModel.car_num == car_num)
         rows = await self._session.scalars(stmt.order_by(RobotActionModel.id.desc()).limit(limit))
         return [_to_action(row) for row in rows]
+
+
+_LOG_FIELDS = ("robot_action_id", "step_index", "step_seq", "step_name", "status", "message", "completed_at")
+
+
+def _to_log(row: RobotActionLogModel) -> RobotActionLog:
+    return RobotActionLog(id=row.id, **{f: getattr(row, f) for f in _LOG_FIELDS})
+
+
+class SqlAlchemyRobotActionLogRepository(RobotActionLogRepository):
+    def __init__(self, session: AsyncSession):
+        self._session = session
+
+    async def add(self, log: RobotActionLog) -> RobotActionLog:
+        row = RobotActionLogModel(**{f: getattr(log, f) for f in _LOG_FIELDS})
+        self._session.add(row)
+        await self._session.flush()
+        log.id = row.id
+        return log
+
+    async def list_by_action(self, robot_action_id: int) -> list[RobotActionLog]:
+        rows = await self._session.scalars(
+            select(RobotActionLogModel)
+            .where(RobotActionLogModel.robot_action_id == robot_action_id)
+            .order_by(RobotActionLogModel.step_seq)
+        )
+        return [_to_log(row) for row in rows]
+
+    async def delete_all(self) -> int:
+        return (await self._session.execute(delete(RobotActionLogModel))).rowcount
 
 
 _ALERT_FIELDS = ("kind", "line_num", "car_num", "message", "status", "created_at", "acknowledged_at", "resolved_at")

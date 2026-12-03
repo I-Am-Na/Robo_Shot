@@ -90,6 +90,29 @@ export interface RobotActionListResponse extends BaseResponse {
   actions: RobotAction[];
 }
 
+/** GET /robot/actions/{id}/logs 의 한 행 (주유 건 하나의 단계별 로그) */
+export interface RobotActionLog {
+  id: number;
+  robot_action_id: number;
+  /** 원래 Fueling.action 값. 1,2,3,4,5,7,8,9,10 중 하나 (6=DISPENSE, 11=HOME 은 로그에 없음) */
+  step_index: number;
+  /** 9단계 중 순번 (1~9). 화면에 "n/9"로 그대로 쓴다 */
+  step_seq: number;
+  /** 한글 단계명 (예: "커버 열기"). 서버가 계산해서 내려준다 */
+  step_name: string;
+  status: 'succeeded' | 'failed';
+  /** 실패 이유 */
+  message: string | null;
+  completed_at: string;
+}
+
+export interface RobotActionLogListResponse extends BaseResponse {
+  /** 주유 건 요약 (헤더용) */
+  action: RobotAction | null;
+  /** step_seq 오름차순. 성공 시 9개, 실패 시 더 적을 수 있음 */
+  logs: RobotActionLog[];
+}
+
 /** GET /fuel-prices: 모의 주유에 쓰는 단가 (한국석유공사 전국 평균 판매가, 1시간마다 갱신) */
 export interface FuelPriceResponse extends BaseResponse {
   gasoline: number;
