@@ -3,7 +3,6 @@ export * from './AlertBoard';
 export * from './CarEntrySimulator';
 export * from './CarStatusTable';
 export * from './ConnectionStatus';
-export * from './FuelLineCard';
 export * from './Header';
 export * from './KioskFooter';
 export * from './KioskHeader';

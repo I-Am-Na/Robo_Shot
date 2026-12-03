@@ -9,10 +9,6 @@ export function setServerVoice(enabled: boolean): void {
   serverVoice = enabled;
 }
 
-export function isServerVoice(): boolean {
-  return serverVoice;
-}
-
 export const FUELING_START_MESSAGE = '주유를 시작합니다. 유종과 금액을 말씀해주세요';
 export const ORDER_RETRY_MESSAGE = '잘 듣지 못했습니다. 유종과 금액을 다시 말씀해주세요';
 export const PAYMENT_QR_MESSAGE = '화면의 QR 코드로 결제해주세요';

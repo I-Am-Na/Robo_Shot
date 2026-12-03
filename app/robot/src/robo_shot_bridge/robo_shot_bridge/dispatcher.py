@@ -15,6 +15,10 @@ class Dispatcher:
         self.active_car: str | None = None  # 액션 전송~결과 수신 중인 차량
         self.pending_complete: str | None = None  # 주유는 끝났지만 서버에 완료 보고가 안 된 차량
         self.failed_cars: set[str] = set()
+        self.robot_blocked = False  # 로봇(주유 순서 노드)이 고장·정지 상태: reset 전까지 새 주유를 보내지 않는다
+        # 로봇이 거절했지만 서버 기록(robot_action)을 아직 rejected 로 못 바꾼 것: car_num -> action_id.
+        # 서버는 requested 기록이 남은 차량을 다시 내주지 않으므로, 저장될 때까지 갱신을 다시 보낸다.
+        self.pending_rejects: dict[str, int] = {}
 
     @property
     def busy(self) -> bool:
@@ -22,7 +26,7 @@ class Dispatcher:
 
     def next_goal(self, task: RobotTask) -> RobotTask | None:
         """이번 polling 결과로 주유를 시작해야 하면 task를, 아니면 None."""
-        if self.busy or not task.start or not task.car_num:
+        if self.busy or self.robot_blocked or not task.start or not task.car_num:
             return None
         if task.car_num in self.failed_cars:
             return None
@@ -38,6 +42,13 @@ class Dispatcher:
         if self.active_car == car_num:
             self.active_car = None
 
+    def keep_reject(self, car_num: str, action_id: int) -> None:
+        """거절 기록을 서버에 저장할 때까지 보관 (저장되면 reject_saved)."""
+        self.pending_rejects[car_num] = action_id
+
+    def reject_saved(self, car_num: str) -> None:
+        self.pending_rejects.pop(car_num, None)
+
     def on_fueling_finished(self, car_num: str, success: bool) -> None:
         if self.active_car == car_num:
             self.active_car = None
@@ -49,6 +60,13 @@ class Dispatcher:
     def on_complete_reported(self, car_num: str) -> None:
         if self.pending_complete == car_num:
             self.pending_complete = None
+
+    def on_complete_refused(self, car_num: str) -> None:
+        """서버가 완료 보고를 영영 받을 수 없다고 답함 (404 차량 없음 · 409 완료할 수 없는 상태).
+
+        다시 보내도 같은 답이므로 보고 대기를 끝낸다. 그대로 두면 busy 가 풀리지 않아 다음 차를 받지 못한다.
+        """
+        self.on_complete_reported(car_num)
 
     def clear_failed(self, car_num: str) -> None:
         self.failed_cars.discard(car_num)
@@ -77,7 +95,11 @@ class StopControl:
     - 서버 polling 에 stop=true 가 오면 /robo_shot/robot/stop 을 부른다 (같은 stop_id 는 성공할 때까지만).
       실패하면 retry_s 뒤 다시 부른다 (서버에는 그때마다 결과를 보고).
     - reset 은 서버가 시킬 때만 한다: 관리자가 해제하면 polling 에 reset_id 가 온다 → /robo_shot/robot/reset
-      → 성공하면 서버에 보고(PUT /robot/stop/{id}/reset). 보고가 실패하면 다음 polling 에서 보고만 다시 한다.
+      (동작 노드) → 성공하면 /robo_shot/fueling/reset (주유 순서 노드) → 둘 다 성공해야 서버에 보고
+      (PUT /robot/stop/{id}/reset). 순서 노드 reset 이 실패하면 다음 polling 에서 그것만 다시 부른다.
+      보고가 실패하면 다음 polling 에서 보고만 다시 한다.
+      reset 응답은 지금 진행 중인 호출(토큰)의 것만 반영한다: 시간 초과로 버린 호출의 늦은 성공으로
+      순서 노드 reset 을 부르면, 관리자가 보지 못한 새 고장까지 풀 수 있다.
       reset 할 일은 서버에 남으므로, 브리지가 재시작돼 이 객체가 새로 만들어져도 이어서 한다.
       (브리지 기억만으로 reset 하지 않는다: 손으로 부른 정지를 멋대로 풀거나, 동작 중 순서 상태를 지우지 않게)
     - 정지 결과 보고(PUT /robot/stop/{id}/ack)가 실패하면 결과를 보관했다가 다음 polling 에 보고만 다시 한다
@@ -93,7 +115,8 @@ class StopControl:
         self.call_timeout_s = call_timeout_s
         self.confirmed_id: int | None = None  # 로봇이 멈췄다고 답한 stop_id
         self.robot_stopped = False  # 이번 실행에서 정지를 보냄 (해제 전까지 새 주유 안 함)
-        self.reset_done_id: int | None = None  # reset 을 마쳤지만 서버 보고가 아직일 수 있는 stop_id
+        self.motion_reset_id: int | None = None  # 동작 노드 reset 은 됐고 순서 노드 reset 이 남은 stop_id
+        self.reset_done_id: int | None = None  # 두 노드 reset 을 마쳤지만 서버 보고가 아직일 수 있는 stop_id
         self._last_fail_at: float | None = None
         self._last_fail_id: int | None = None
         self._seq = 0
@@ -130,7 +153,11 @@ class StopControl:
             return "stop"
         if reset_id is not None:
             # 이미 reset 했는데 서버가 아직 모르면 보고만 다시 (reset 을 두 번 하지 않음)
-            return "reset_ack" if reset_id == self.reset_done_id else "reset"
+            if reset_id == self.reset_done_id:
+                return "reset_ack"
+            if reset_id == self.motion_reset_id:
+                return "fueling_reset"  # 동작 노드는 풀림, 순서 노드만 다시
+            return "reset"
         return None
 
     def on_call_sent(self, kind: str, call_id: int, now: float) -> int:
@@ -161,12 +188,29 @@ class StopControl:
         else:
             self._record_stop_failure(stop_id, now)
 
-    def on_reset_result(self, token: int, reset_id: int, success: bool) -> None:
-        if token == self._token:
-            self._clear()
+    def on_reset_result(self, token: int, reset_id: int, success: bool) -> bool:
+        """동작 노드 reset 응답. 순서 노드 reset 을 이어서 불러야 하면 True.
+
+        시간 초과로 버린 호출의 늦은 응답은 무시한다 (False): 다음 polling 에 reset 을 다시 부른다.
+        """
+        if token != self._token:
+            return False
+        self._clear()
         if success:
-            self.robot_stopped = False
-            self.reset_done_id = reset_id
+            self.motion_reset_id = reset_id
+        return success
+
+    def on_fueling_reset_result(self, token: int, reset_id: int, success: bool) -> bool:
+        """순서 노드 reset 응답. 두 노드 모두 풀려 서버에 보고해야 하면 True."""
+        if token != self._token:
+            return False
+        self._clear()
+        if not success:
+            return False  # motion_reset_id 는 그대로: 다음 polling 에 순서 노드만 다시
+        self.robot_stopped = False
+        self.motion_reset_id = None
+        self.reset_done_id = reset_id
+        return True
 
     def keep_ack(self, stop_id: int, stopped: bool, message: str) -> None:
         """보고할 정지 결과를 보관 (보고에 성공하면 ack_done)."""
