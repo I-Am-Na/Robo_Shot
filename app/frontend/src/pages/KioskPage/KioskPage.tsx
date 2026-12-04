@@ -41,6 +41,7 @@ import { isRecognitionSupported } from '@/services/speechRecognition';
 import { useCarStore } from '@/stores/useCarStore';
 import { REASK_DELAY_MS, useOrderStore, wait } from '@/stores/useOrderStore';
 import type { AdRecommendation, Alert, FuelPriceResponse, LineNum, RobotAction, RobotStop } from '@/types/api';
+import { announceKioskOpen } from '@/utils/kioskPresence';
 import { computeStage, queuePosition, type KioskStage } from '@/utils/kioskStage';
 
 const POLL_MS = 1500;
@@ -124,10 +125,14 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
     localStop !== 'none' ||
     (robotStop !== null &&
       (requestedStop?.line === lineNum || robotStop.line_num === lineNum || cars.some((c) => c.line_num === lineNum && c.status === 'paid')));
-  const [voiceReady, setVoiceReady] = useState(false);
+  const speechUnlocked = useRef(false);
   const [toast, setToast] = useState<string | null>(null);
-  const voiceRef = useRef(voiceReady);
-  voiceRef.current = voiceReady;
+
+  // 실제 키오스크 창이 열려 있음을 대시보드 탭에 알려 중복 음성 재생을 막는다
+  useEffect(() => {
+    if (embedded) return;
+    return announceKioskOpen();
+  }, [embedded]);
 
   const now = lastFetchedAt?.getTime() ?? Date.now();
   const probe = computeStage({ line: lineNum, cars, action, qrShown: false, emergency, now });
@@ -217,8 +222,9 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
   usePolling(pollAd, AD_POLL_MS);
 
   // ---- 음성 ----
+  // 별도 화면 터치 없이도 바로 음성을 시도한다 (브라우저 정책상 막힌 경우 첫 터치로 unlockSpeech 보조)
   const say = useCallback(async (text: string) => {
-    if (voiceRef.current) await speak(text);
+    await speak(text);
   }, []);
 
   const takeOrder = useCallback(async () => {
@@ -228,9 +234,8 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
       return;
     }
     let phase = await listen();
-    for (let i = 0; phase === 'retry' && i < AUTO_RETRY && voiceRef.current; i++) {
+    for (let i = 0; phase === 'retry' && i < AUTO_RETRY; i++) {
       await wait(REASK_DELAY_MS); // 대답이 없을 때 바로 다시 묻지 않고 REASK_DELAY_MS(2초) 쉰다
-      if (!voiceRef.current) break;
       await say(ORDER_RETRY_MESSAGE);
       phase = await listen();
     }
@@ -246,11 +251,11 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
     if (stage === 'order') {
       void (async () => {
         if (useOrderStore.getState().voiceMode === 'agent') {
-          if (voiceRef.current) await takeOrder(); // 첫 안내도 에이전트가 한다
+          await takeOrder(); // 첫 안내도 에이전트가 한다
           return;
         }
         await say(FUELING_START_MESSAGE);
-        if (voiceRef.current && isRecognitionSupported()) await takeOrder();
+        if (isRecognitionSupported()) await takeOrder();
       })();
       return;
     }
@@ -261,9 +266,9 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
   }, [stage, lastFetchedAt, say, takeOrder, embedded]);
 
   const firstTouch = () => {
-    if (embedded || voiceReady) return;
+    if (embedded || speechUnlocked.current) return;
+    speechUnlocked.current = true;
     unlockSpeech();
-    setVoiceReady(true);
   };
 
   // 맞춤 광고 추천 TTS: 별도 터치 없이도 주유가 시작되면 세션당 1회 읽어준다
@@ -493,7 +498,7 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
       header={<KioskHeader lineNum={lineNum} carNum={car?.car_num} robotLink={robotLink} stepper={stage === 'idle' ? null : stepper} />}
       footer={
         <KioskFooter
-          voiceReady={embedded || voiceReady}
+          voiceReady
           emergency={stage === 'emergency'}
           onHelp={() => void callAdmin('help')}
           notice={adminNotice}

@@ -23,6 +23,7 @@ import type { Alert, FuelPriceResponse, RobotLinkResponse, RobotStop, TodayStats
 import { useCarStore } from '@/stores/useCarStore';
 import { REASK_DELAY_MS, useOrderStore, wait, type OrderPhase } from '@/stores/useOrderStore';
 import { KioskPage } from '@/pages/KioskPage';
+import { hasOpenKiosk, subscribeKioskPresence } from '@/utils/kioskPresence';
 import styles from './DashboardPage.module.css';
 
 const POLL_INTERVAL_MS = 3000;
@@ -139,9 +140,13 @@ export function DashboardPage() {
   const agentVoice = order.voiceMode === 'agent';
 
   // 음성 안내: 브라우저 정책상 페이지를 열 때마다 한 번 눌러서 켜야 소리가 난다.
+  // 별도 키오스크 창(/kiosk/1, /kiosk/2)이 열려 있으면 중복 재생을 막기 위해 대시보드 자동 음성은 건너뛴다.
   const [voiceOn, setVoiceOn] = useState(false);
+  const [kioskOpen, setKioskOpen] = useState(() => hasOpenKiosk());
+  useEffect(() => subscribeKioskPresence(setKioskOpen), []);
   const voiceOnRef = useRef(voiceOn);
   voiceOnRef.current = voiceOn;
+  const dashboardVoiceActive = voiceOn && !kioskOpen;
   const toggleVoice = () => {
     if (!voiceOn) unlockSpeech();
     setVoiceOn(!voiceOn);
@@ -180,11 +185,11 @@ export function DashboardPage() {
     await speak(FUELING_START_MESSAGE);
     if (isRecognitionSupported()) await takeOrder();
   }, [takeOrder]);
-  useReadyAnnouncement(cars, lastFetchedAt !== null, voiceOn, announce);
+  useReadyAnnouncement(cars, lastFetchedAt !== null, dashboardVoiceActive, announce);
 
   // 휴대폰에서 결제가 끝나 paid가 되면: 결제 완료 안내 (로봇은 GET /robot/task로 받아 주유 시작)
   const announcePaid = useCallback(() => speak(PAID_MESSAGE), []);
-  useReadyAnnouncement(cars, lastFetchedAt !== null, voiceOn, announcePaid, 'paid');
+  useReadyAnnouncement(cars, lastFetchedAt !== null, dashboardVoiceActive, announcePaid, 'paid');
 
   const submitText = async (text: string) => afterOrder(await useOrderStore.getState().submit(text));
 
@@ -231,8 +236,13 @@ export function DashboardPage() {
         </div>
         <div className={styles.actions}>
           {isSpeechSupported() && (
-            <Button variant={voiceOn ? 'primary' : 'secondary'} onClick={toggleVoice} aria-pressed={voiceOn}>
-              {voiceOn ? '음성 안내 켜짐' : '음성 안내 켜기'}
+            <Button
+              variant={voiceOn ? 'primary' : 'secondary'}
+              onClick={toggleVoice}
+              aria-pressed={voiceOn}
+              title={kioskOpen ? '키오스크 창이 열려 있어 자동 음성은 키오스크에서 재생됩니다' : undefined}
+            >
+              {voiceOn ? (kioskOpen ? '음성 안내 (키오스크 재생)' : '음성 안내 켜짐') : '음성 안내 켜기'}
             </Button>
           )}
           <Button variant="secondary" onClick={fetchCars} disabled={loading}>

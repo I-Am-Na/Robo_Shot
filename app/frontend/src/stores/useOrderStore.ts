@@ -298,12 +298,12 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         }
         if (!alive()) return get().phase;
 
-        set({ phase: 'processing', transcript: typeof heard === 'string' ? heard : null });
+        set({ phase: 'processing', transcript: typeof heard === 'string' && heard ? heard : get().transcript });
         const r =
           typeof heard === 'string' ? await sendVoiceText(carNum, heard) : await sendVoiceTurn(carNum, heard);
         if (heard !== '') silent = 0;
         if (!alive()) return get().phase;
-        set({ transcript: r.transcript, agentReply: r.reply_text, phase: 'idle' });
+        set({ transcript: r.transcript || get().transcript, agentReply: r.reply_text, phase: 'idle' });
 
         if (r.should_show_qr && r.fuel_type && r.amount) {
           // 유종은 서버가 이미 저장했다 (고객이 '네'로 확정한 시점)

@@ -235,3 +235,25 @@ it('shows the ad area in the line 1 and 2 windows, not in the dashboard preview'
   await tick();
   expect(screen.queryByRole('complementary', { name: '광고 영역' })).not.toBeInTheDocument();
 });
+
+it('speaks completion announcement without prior screen touch and registers kiosk presence', async () => {
+  const { DONE_MESSAGE, speak } = await import('@/services/speech');
+  const { hasOpenKiosk } = await import('@/utils/kioskPresence');
+  vi.mocked(speak).mockClear();
+
+  cars = [car({ status: 'paid', line_num: 1 })];
+  const { unmount } = render(
+    <MemoryRouter initialEntries={['/kiosk/1']}>
+      <Routes><Route path="/kiosk/:line" element={<KioskPage />} /></Routes>
+    </MemoryRouter>,
+  );
+  await tick();
+  expect(hasOpenKiosk()).toBe(true);
+
+  cars = [car({ status: 'done', line_num: 1, status_updated_at: now() })];
+  await tick();
+  expect(speak).toHaveBeenCalledWith(DONE_MESSAGE);
+
+  unmount();
+  expect(hasOpenKiosk()).toBe(false);
+});
