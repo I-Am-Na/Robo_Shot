@@ -77,6 +77,23 @@ export function pickLineCar(cars: CarItem[], line: LineNum, now: number): CarIte
   return null;
 }
 
+/**
+ * 이 라인에 진입했지만 주차선에 제대로 맞춰지지 않은 차량(is_line=false)을 찾는다.
+ * - 첫 방문 미정렬: status === null
+ * - 재방문 미정렬: status가 done/left이지만 updated_at이 status_updated_at보다 최근인 경우
+ */
+export function findMisalignedCar(cars: CarItem[], line: LineNum): CarItem | null {
+  const candidates = cars.filter((c) => {
+    if (c.line_num !== line || c.is_line) return false;
+    if (c.status === null) return true;
+    if (c.status === 'left' || c.status === 'done') {
+      return time(c.updated_at) > time(c.status_updated_at);
+    }
+    return false;
+  });
+  return candidates.sort((a, b) => time(b.updated_at) - time(a.updated_at))[0] ?? null;
+}
+
 /** 대기 순서: 나보다 먼저 waiting이 된 차량 수 + 1 */
 export function queuePosition(cars: CarItem[], car: CarItem): number {
   const mine = time(car.status_updated_at);

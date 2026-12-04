@@ -257,3 +257,62 @@ it('speaks completion announcement without prior screen touch and registers kios
   unmount();
   expect(hasOpenKiosk()).toBe(false);
 });
+
+it('skips duplicate PAYMENT_QR_MESSAGE when AI voice agent already spoke QR guidance', async () => {
+  const { PAYMENT_QR_MESSAGE, speak } = await import('@/services/speech');
+  vi.mocked(speak).mockClear();
+
+  cars = [car({ status: 'ready', line_num: 1 })];
+  render(
+    <MemoryRouter initialEntries={['/kiosk/1']}>
+      <Routes><Route path="/kiosk/:line" element={<KioskPage />} /></Routes>
+    </MemoryRouter>,
+  );
+  await tick();
+  vi.mocked(speak).mockClear();
+
+  await act(async () => {
+    useOrderStore.setState({
+      carNum: '12가3456',
+      phase: 'qr',
+      order: { fuelType: '휘발유', amount: 50000 },
+      paymentUrl: 'http://x/pay',
+      paymentExpiresAt: Date.now() + 120_000,
+      qrSpokenByAgent: true,
+    });
+  });
+  expect(screen.getByTitle('결제 QR 코드')).toBeInTheDocument();
+  expect(speak).not.toHaveBeenCalledWith(PAYMENT_QR_MESSAGE);
+});
+
+it('repeats misaligned parking TTS at intervals until the car aligns or leaves', async () => {
+  const { MISALIGNED_MESSAGE, speak } = await import('@/services/speech');
+  vi.mocked(speak).mockClear();
+
+  render(
+    <MemoryRouter initialEntries={['/kiosk/1']}>
+      <Routes><Route path="/kiosk/:line" element={<KioskPage />} /></Routes>
+    </MemoryRouter>,
+  );
+  await tick(); // 초기 빈 상태
+
+  cars = [car({ line_num: 1, status: null, is_line: false, status_updated_at: null })];
+  await tick();
+  expect(speak).toHaveBeenCalledWith(MISALIGNED_MESSAGE);
+  const countAfterFirst = vi.mocked(speak).mock.calls.filter(([m]) => m === MISALIGNED_MESSAGE).length;
+  expect(countAfterFirst).toBe(1);
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10_000);
+  });
+  const countAfterInterval = vi.mocked(speak).mock.calls.filter(([m]) => m === MISALIGNED_MESSAGE).length;
+  expect(countAfterInterval).toBe(2);
+
+  // 정지선에 정상 진입하면 반복 안내가 멈춘다
+  cars = [car({ line_num: 1, status: 'ready', is_line: true, status_updated_at: now() })];
+  await tick();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(20_000);
+  });
+  expect(vi.mocked(speak).mock.calls.filter(([m]) => m === MISALIGNED_MESSAGE).length).toBe(2);
+});

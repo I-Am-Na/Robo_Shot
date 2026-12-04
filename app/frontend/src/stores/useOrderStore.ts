@@ -56,6 +56,8 @@ interface OrderState {
   voiceIO: Pick<VoiceStatus, 'stt' | 'tts'>;
   /** AI 에이전트가 마지막으로 한 말 (화면 표시용) */
   agentReply: string | null;
+  /** AI 에이전트가 QR 결제 안내 음성을 이미 말했는지 (키오스크 중복 안내 방지) */
+  qrSpokenByAgent: boolean;
   /** 서버 AI 음성을 쓸 수 있는지 확인해 모드를 정한다 */
   initVoice: () => Promise<VoiceMode>;
   /** AI 에이전트와 주문 대화 (첫 안내 → 듣기 → 복창 → 네/아니오 → QR). 브라우저 모드면 listen()과 같다. */
@@ -81,6 +83,7 @@ const initial = {
   paymentExpiredAt: null as number | null,
   error: null,
   agentReply: null,
+  qrSpokenByAgent: false,
 };
 
 /** 결제 QR 제한시간 타이머 (QR을 새로 띄우거나 주문·차량이 바뀌면 지운다) */
@@ -144,6 +147,7 @@ interface StoredQr {
   order: ParsedOrder;
   paymentUrl: string;
   paymentExpiresAt: number;
+  qrSpokenByAgent?: boolean;
 }
 
 function readAnyStoredQr(): StoredQr | null {
@@ -241,7 +245,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     if (prevCar === carNum) {
       if (carNum && get().phase !== 'qr') {
         const synced = readStoredQr(carNum);
-        if (synced) applyQrState(synced.carNum, synced.order, synced.paymentUrl, synced.paymentExpiresAt, false);
+        if (synced) applyQrState(synced.carNum, synced.order, synced.paymentUrl, synced.paymentExpiresAt, false, !!synced.qrSpokenByAgent);
       }
       return;
     }
@@ -251,7 +255,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     agentStartedFor = null;
     const synced = readStoredQr(carNum);
     if (synced) {
-      applyQrState(synced.carNum, synced.order, synced.paymentUrl, synced.paymentExpiresAt, false);
+      applyQrState(synced.carNum, synced.order, synced.paymentUrl, synced.paymentExpiresAt, false, !!synced.qrSpokenByAgent);
       return;
     }
     set({ carNum, ...initial });
@@ -309,7 +313,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
           // 유종은 서버가 이미 저장했다 (고객이 '네'로 확정한 시점)
           const order = { fuelType: r.fuel_type, amount: r.amount };
           agentStartedFor = null;
-          showQr(carNum, order);
+          showQr(carNum, order, true);
           await speakReply(r);
           return 'qr';
         }
@@ -396,12 +400,13 @@ function applyQrState(
   paymentUrl: string,
   expiresAt: number,
   persist: boolean,
+  qrSpokenByAgent = false,
 ) {
   clearPaymentTimer();
   stopVoice();
   agentStartedFor = null;
   if (persist) {
-    writeStoredQr({ carNum, order, paymentUrl, paymentExpiresAt: expiresAt });
+    writeStoredQr({ carNum, order, paymentUrl, paymentExpiresAt: expiresAt, qrSpokenByAgent });
   }
   useOrderStore.setState({
     carNum,
@@ -411,6 +416,7 @@ function applyQrState(
     paymentExpiredAt: null,
     paymentUrl,
     error: null,
+    qrSpokenByAgent,
   });
   const remaining = Math.max(0, expiresAt + PAYMENT_GRACE_MS - Date.now());
   paymentTimer = setTimeout(() => {
@@ -422,10 +428,10 @@ function applyQrState(
   }, remaining);
 }
 
-function showQr(carNum: string, order: ParsedOrder) {
+function showQr(carNum: string, order: ParsedOrder, qrSpokenByAgent = false) {
   const expiresAt = Date.now() + PAYMENT_TIMEOUT_MS;
   const paymentUrl = buildPaymentUrl(carNum, order.fuelType, order.amount, expiresAt);
-  applyQrState(carNum, order, paymentUrl, expiresAt, true);
+  applyQrState(carNum, order, paymentUrl, expiresAt, true, qrSpokenByAgent);
 }
 
 if (typeof window !== 'undefined') {
@@ -435,7 +441,7 @@ if (typeof window !== 'undefined') {
     const currentCar = useOrderStore.getState().carNum;
     const synced = readAnyStoredQr();
     if (synced && (!currentCar || currentCar === synced.carNum)) {
-      applyQrState(synced.carNum, synced.order, synced.paymentUrl, synced.paymentExpiresAt, false);
+      applyQrState(synced.carNum, synced.order, synced.paymentUrl, synced.paymentExpiresAt, false, !!synced.qrSpokenByAgent);
     } else if (!synced && useOrderStore.getState().phase === 'qr') {
       clearPaymentTimer();
       stopVoice();

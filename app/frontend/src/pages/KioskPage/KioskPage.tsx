@@ -30,6 +30,7 @@ import {
   EMERGENCY_MESSAGE,
   FAULT_MESSAGE,
   FUELING_START_MESSAGE,
+  MISALIGNED_MESSAGE,
   ORDER_RETRY_MESSAGE,
   PAID_MESSAGE,
   PAYMENT_QR_MESSAGE,
@@ -37,12 +38,13 @@ import {
   speak,
   unlockSpeech,
 } from '@/services/speech';
+import { isAutoplayBlocked, subscribeAutoplayBlocked } from '@/services/voiceService';
 import { isRecognitionSupported } from '@/services/speechRecognition';
 import { useCarStore } from '@/stores/useCarStore';
 import { REASK_DELAY_MS, useOrderStore, wait } from '@/stores/useOrderStore';
 import type { AdRecommendation, Alert, FuelPriceResponse, LineNum, RobotAction, RobotStop } from '@/types/api';
 import { announceKioskOpen } from '@/utils/kioskPresence';
-import { computeStage, queuePosition, type KioskStage } from '@/utils/kioskStage';
+import { computeStage, findMisalignedCar, queuePosition, type KioskStage } from '@/utils/kioskStage';
 
 const POLL_MS = 1500;
 /** 로봇 실행 기록 조회 간격. 주유 금액이 자주 갱신되도록 차량 목록보다 짧게 */
@@ -55,6 +57,8 @@ const ALERT_POLL_MS = 2000;
 const STOP_POLL_MS = 1000;
 /** 맞춤 광고 추천 결과 조회 간격 (대기·주유 중에 완료되면 화면에 표시) */
 const AD_POLL_MS = 2000;
+/** 주차선 미정렬 차량이 정차선 밖에 머물 때 안내 음성을 반복하는 간격 */
+const MISALIGNED_REPEAT_MS = 10_000;
 const ADMIN_CALLED_MESSAGE = '관리자에게 알렸습니다. 잠시 기다려 주세요';
 const ADMIN_ACK_MESSAGE = '관리자가 확인했습니다. 곧 도착합니다';
 const AUTO_RETRY = 2;
@@ -126,7 +130,13 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
     (robotStop !== null &&
       (requestedStop?.line === lineNum || robotStop.line_num === lineNum || cars.some((c) => c.line_num === lineNum && c.status === 'paid')));
   const speechUnlocked = useRef(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(() => isAutoplayBlocked());
   const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (embedded) return;
+    return subscribeAutoplayBlocked(setAutoplayBlocked);
+  }, [embedded]);
 
   // 실제 키오스크 창이 열려 있음을 대시보드 탭에 알려 중복 음성 재생을 막는다
   useEffect(() => {
@@ -259,19 +269,42 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
       })();
       return;
     }
+    // AI 음성 주문으로 QR에 진입한 경우 에이전트가 이미 결제 안내를 말했으므로 중복 재생하지 않는다
+    if (stage === 'payment' && useOrderStore.getState().qrSpokenByAgent) return;
     // 3→4→5 단계 사이에는 다시 말하지 않는다
     if ((stage === 'fueling' || stage === 'disconnecting') && ['connecting', 'fueling'].includes(prev)) return;
-    const text = ANNOUNCE[stage];
+    // 결제 직후 바로 fueling 단계로 들어온 경우에도 결제 완료 음성을 놓치지 않는다
+    const text = stage === 'fueling' ? PAID_MESSAGE : ANNOUNCE[stage];
     if (text) void say(text);
   }, [stage, lastFetchedAt, say, takeOrder, embedded]);
 
   const firstTouch = () => {
-    if (embedded || speechUnlocked.current) return;
+    if (embedded || (speechUnlocked.current && !autoplayBlocked)) return;
     speechUnlocked.current = true;
     unlockSpeech();
   };
 
-  // 맞춤 광고 추천 TTS: 별도 터치 없이도 주유가 시작되면 세션당 1회 읽어준다
+  // 주차선 미정렬(is_line=false) 차량 감지 시 정지선에 맞출 때까지 일정 간격으로 안내
+  const loaded = lastFetchedAt !== null;
+  const misalignedCar = stage === 'idle' ? findMisalignedCar(cars, lineNum) : null;
+  const misalignedKey = misalignedCar ? `${misalignedCar.car_num}@${misalignedCar.updated_at}` : null;
+  const initialMisalignedKey = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (embedded || !loaded) return;
+    if (initialMisalignedKey.current === undefined) {
+      initialMisalignedKey.current = misalignedKey;
+      return;
+    }
+    if (!misalignedKey || misalignedKey === initialMisalignedKey.current) return;
+    initialMisalignedKey.current = null;
+    void say(MISALIGNED_MESSAGE);
+    const timer = window.setInterval(() => {
+      void say(MISALIGNED_MESSAGE);
+    }, MISALIGNED_REPEAT_MS);
+    return () => window.clearInterval(timer);
+  }, [embedded, loaded, misalignedKey, say]);
+
+  // 맞춤 광고 추천 TTS: 결제 완료 안내 음성이 끝난 뒤 자연스럽게 이어서 세션당 1회 읽어준다
   const spokenAd = useRef<string | null>(null);
   useEffect(() => {
     if (embedded) return;
@@ -286,7 +319,7 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
       if (spokenAd.current === key) return;
       spokenAd.current = key;
       void speak(msg);
-    }, 2500);
+    }, 500);
     return () => window.clearTimeout(timer);
   }, [adRecommendation, embedded, stage]);
 
@@ -498,7 +531,7 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
       header={<KioskHeader lineNum={lineNum} carNum={car?.car_num} robotLink={robotLink} stepper={stage === 'idle' ? null : stepper} />}
       footer={
         <KioskFooter
-          voiceReady
+          voiceReady={embedded || !autoplayBlocked}
           emergency={stage === 'emergency'}
           onHelp={() => void callAdmin('help')}
           notice={adminNotice}
