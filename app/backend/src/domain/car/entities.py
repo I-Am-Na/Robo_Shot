@@ -112,8 +112,8 @@ class Car:
         if self.status == STATUS_PAID:
             return False
         self.is_line = False
-        self.updated_at = now
-        if self.status in (STATUS_READY, STATUS_WAITING):
+        if self.status in (None, STATUS_READY, STATUS_WAITING):
+            self.updated_at = now
             self._set_status(STATUS_LEFT, now)
         return True
 

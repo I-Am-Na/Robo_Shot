@@ -33,7 +33,6 @@ function voiceLine(p: OrderPanelProps): { text: string; tone: '' | 'live' | 'war
   if (p.phase === 'processing') return { text: '말씀하신 주문을 확인하고 있습니다', tone: 'live' };
   if (p.phase === 'retry' || p.error) return { text: p.error ?? '잘 듣지 못했습니다. 다시 말씀해 주세요', tone: 'warn' };
   if (p.agentReply) return { text: `안내: ${p.agentReply}`, tone: '' };
-  if (p.transcript) return { text: `들은 말: “${p.transcript}”`, tone: '' };
   return { text: '말로 주문해도 됩니다. 예: “휘발유, 5만 원”', tone: '' };
 }
 
@@ -144,7 +143,12 @@ export function OrderPanel(p: OrderPanelProps) {
               <rect x="9" y="3" width="6" height="11" rx="3" />
               <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
             </svg>
-            <span className={`${styles.voiceText} ${voice.tone ? styles[voice.tone] : ''}`} aria-live="polite">{voice.text}</span>
+            <div className={styles.voiceBody} aria-live="polite">
+              <span className={`${styles.voiceText} ${voice.tone ? styles[voice.tone] : ''}`}>{voice.text}</span>
+              <span className={styles.voiceHeard}>
+                {p.transcript ? `내 말씀: “${p.transcript}”` : '\u00A0'}
+              </span>
+            </div>
             <button type="button" className={styles.secondary} disabled={busy} onClick={p.onListen}>
               {busy ? '듣는 중' : p.phase === 'retry' ? '다시 말하기' : '음성으로 주문'}
             </button>

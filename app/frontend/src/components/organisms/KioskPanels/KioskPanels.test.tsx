@@ -130,6 +130,36 @@ describe('OrderPanel', () => {
     expect(screen.getByText('유종을 알아듣지 못했습니다')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '다시 말하기' })).toBeEnabled();
   });
+
+  it('shows customer voice transcript alongside agent reply or listening status', () => {
+    const { rerender } = render(
+      <OrderPanel
+        {...props}
+        canListen
+        lastFuel={null}
+        phase="idle"
+        transcript="휘발유 오만원"
+        agentReply="휘발유 5만 원으로 진행할까요?"
+        onSubmitOrder={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('안내: 휘발유 5만 원으로 진행할까요?')).toBeInTheDocument();
+    expect(screen.getByText('내 말씀: “휘발유 오만원”')).toBeInTheDocument();
+
+    rerender(
+      <OrderPanel
+        {...props}
+        canListen
+        lastFuel={null}
+        phase="listening"
+        transcript="휘발유 오만원"
+        agentReply="휘발유 5만 원으로 진행할까요?"
+        onSubmitOrder={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('듣고 있습니다. 유종과 금액을 말씀해 주세요')).toBeInTheDocument();
+    expect(screen.getByText('내 말씀: “휘발유 오만원”')).toBeInTheDocument();
+  });
 });
 
 describe('PaymentPanel time limit', () => {
