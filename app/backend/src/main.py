@@ -16,15 +16,18 @@ from src.core.dependencies import (
     get_ad_recommendation_service,
     preload_ad_embedder,
 )
+from src.core.logging import configure_logging
 from src.infrastructure.db.migrations import add_missing_columns
 from src.infrastructure.db.models import Base
 from src.infrastructure.db.session import engine
 from src.presentation.api.v1.routers import ad, alert, car, dev, fuel_price, robot, robot_stop, voice
 
+configure_logging(settings.timezone)
 logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    configure_logging(settings.timezone)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         added = await conn.run_sync(add_missing_columns)
