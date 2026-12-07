@@ -87,6 +87,23 @@ export async function ttsAudio(text: string): Promise<string | null> {
 }
 
 let current: HTMLAudioElement | null = null;
+let autoplayBlocked = false;
+const autoplayListeners = new Set<(blocked: boolean) => void>();
+
+export function notifyAutoplayBlocked(blocked: boolean): void {
+  if (autoplayBlocked === blocked) return;
+  autoplayBlocked = blocked;
+  for (const fn of autoplayListeners) fn(blocked);
+}
+
+export function isAutoplayBlocked(): boolean {
+  return autoplayBlocked;
+}
+
+export function subscribeAutoplayBlocked(fn: (blocked: boolean) => void): () => void {
+  autoplayListeners.add(fn);
+  return () => autoplayListeners.delete(fn);
+}
 
 /** mp3(base64) 재생. 다 끝나면(또는 실패하면) resolve */
 export function playAudio(b64: string | null): Promise<void> {
@@ -101,7 +118,17 @@ export function playAudio(b64: string | null): Promise<void> {
     };
     audio.onended = done;
     audio.onerror = done;
-    audio.play().catch(done);
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise
+        .then(() => notifyAutoplayBlocked(false))
+        .catch((err: unknown) => {
+          if (err && typeof err === 'object' && 'name' in err && (err as { name?: string }).name === 'NotAllowedError') {
+            notifyAutoplayBlocked(true);
+          }
+          done();
+        });
+    }
   });
 }
 

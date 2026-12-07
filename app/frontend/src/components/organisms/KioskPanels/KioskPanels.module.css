@@ -277,19 +277,27 @@
   outline-offset: 3px;
 }
 
-/* 음성 주문 줄: 상태가 바뀌어도 높이 80px 그대로 */
+/* 음성 주문 줄: 상태·내 발화가 바뀌어도 높이 88px 그대로 */
 .voice {
   display: flex;
   align-items: center;
   gap: 20px;
-  height: 80px;
-  margin-top: 26px;
+  height: 88px;
+  margin-top: 22px;
+}
+
+.voiceBody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
 }
 
 .voiceText {
-  flex: 1;
-  min-width: 0;
   font-size: 24px;
+  line-height: 1.3;
   color: var(--k-ink2);
   white-space: nowrap;
   overflow: hidden;
@@ -298,6 +306,16 @@
 
 .voiceText.warn { color: var(--k-warn); font-weight: 600; }
 .voiceText.live { color: var(--k-ink); font-weight: 600; }
+
+.voiceHeard {
+  font-size: 20px;
+  line-height: 1.3;
+  color: var(--k-green);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 /* ---- 큰 숫자 ---- */
 .figuresWrap {
