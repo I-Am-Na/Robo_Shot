@@ -87,6 +87,7 @@ export async function ttsAudio(text: string): Promise<string | null> {
 }
 
 let current: HTMLAudioElement | null = null;
+let currentDone: ((ok: boolean) => void) | null = null;
 let autoplayBlocked = false;
 const autoplayListeners = new Set<(blocked: boolean) => void>();
 
@@ -105,19 +106,28 @@ export function subscribeAutoplayBlocked(fn: (blocked: boolean) => void): () => 
   return () => autoplayListeners.delete(fn);
 }
 
-/** mp3(base64) 재생. 다 끝나면(또는 실패하면) resolve */
-export function playAudio(b64: string | null): Promise<void> {
-  if (!b64 || typeof Audio === 'undefined') return Promise.resolve();
+/** mp3(base64) 재생. 정상 완료하면 true, 실패·중단되면 false로 resolve */
+export function playAudio(b64: string | null): Promise<boolean> {
+  if (!b64 || typeof Audio === 'undefined') return Promise.resolve(false);
   stopAudio();
   return new Promise((resolve) => {
     const audio = new Audio(`data:audio/mpeg;base64,${b64}`);
-    current = audio;
-    const done = () => {
-      if (current === audio) current = null;
-      resolve();
+    let settled = false;
+    const done = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      audio.onended = null;
+      audio.onerror = null;
+      if (current === audio) {
+        current = null;
+        currentDone = null;
+      }
+      resolve(ok);
     };
-    audio.onended = done;
-    audio.onerror = done;
+    current = audio;
+    currentDone = done;
+    audio.onended = () => done(true);
+    audio.onerror = () => done(false);
     const playPromise = audio.play();
     if (playPromise && typeof playPromise.then === 'function') {
       playPromise
@@ -126,15 +136,19 @@ export function playAudio(b64: string | null): Promise<void> {
           if (err && typeof err === 'object' && 'name' in err && (err as { name?: string }).name === 'NotAllowedError') {
             notifyAutoplayBlocked(true);
           }
-          done();
+          done(false);
         });
     }
   });
 }
 
 export function stopAudio(): void {
-  current?.pause();
+  const audio = current;
+  const done = currentDone;
   current = null;
+  currentDone = null;
+  audio?.pause();
+  done?.(false);
 }
 
 function blobToBase64(blob: Blob): Promise<string> {

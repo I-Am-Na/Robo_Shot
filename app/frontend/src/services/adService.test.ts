@@ -4,7 +4,7 @@ import {
   getAdRecommendationByLine,
   resolveAdMediaUrl,
 } from '@/services/adService';
-import type { AdRecommendation } from '@/types/api';
+import type { AdRecommendation, BaseResponse } from '@/types/api';
 
 vi.mock('@/services/apiClient', async (orig) => {
   const actual = await orig<typeof import('@/services/apiClient')>();
@@ -61,11 +61,12 @@ describe('resolveAdMediaUrl', () => {
 
 describe('adService API helpers', () => {
   it('returns recommendation on success and null on 404', async () => {
-    vi.mocked(request).mockResolvedValueOnce({
+    const response: BaseResponse & { recommendation: AdRecommendation } = {
       success: true,
       message: 'ok',
       recommendation: sampleRec,
-    });
+    };
+    vi.mocked(request).mockResolvedValueOnce(response);
     expect(await getAdRecommendationByCar('12가3456')).toEqual(sampleRec);
 
     vi.mocked(request).mockRejectedValueOnce(new ApiError('not found', 404));

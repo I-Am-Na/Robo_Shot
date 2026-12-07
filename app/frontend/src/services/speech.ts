@@ -36,13 +36,16 @@ async function speakNow(text: string, gen: number): Promise<void> {
     try {
       const audio = await ttsAudio(text);
       if (gen !== speechGen) return;
-      if (audio) return playAudio(audio);
+      if (audio) {
+        await playAudio(audio);
+        return;
+      }
     } catch {
       // 서버 음성이 실패하면 아래 브라우저 음성으로
     }
   }
   if (gen !== speechGen) return;
-  return speakWithBrowser(text);
+  await speakWithBrowser(text);
 }
 
 /** 말하기. 이미 재생 중인 음성이 있으면 끝난 뒤 이어서 말한다. */
@@ -53,19 +56,19 @@ export function speak(text: string): Promise<void> {
   return run;
 }
 
-/** 브라우저 내장 음성으로만 말하기 (AI 에이전트 답을 읽을 때) */
-export function speakWithBrowser(text: string): Promise<void> {
+/** 브라우저 내장 음성으로만 말하기 (AI 에이전트 답을 읽을 때). 정상 완료하면 true, 실패하면 false */
+export function speakWithBrowser(text: string): Promise<boolean> {
   return new Promise((resolve) => {
-    if (!isSpeechSupported()) return resolve();
+    if (!isSpeechSupported()) return resolve(false);
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'ko-KR';
     const voice = koreanVoice();
     if (voice) utterance.voice = voice;
     utterance.onstart = () => notifyAutoplayBlocked(false);
-    utterance.onend = () => resolve();
+    utterance.onend = () => resolve(true);
     utterance.onerror = (e) => {
       if (e.error === 'not-allowed') notifyAutoplayBlocked(true);
-      resolve();
+      resolve(false);
     };
     window.speechSynthesis.speak(utterance);
   });

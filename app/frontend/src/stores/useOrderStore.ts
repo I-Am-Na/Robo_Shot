@@ -197,10 +197,10 @@ function writeStoredQr(qr: StoredQr | null, expectedCarNum?: string | null) {
   }
 }
 
-/** 에이전트 답 읽기: 서버 음성이 있으면 재생, 없으면 브라우저 음성으로 */
-function speakReply(r: Pick<VoiceReply, 'audio_b64' | 'reply_text'>): Promise<void> {
+/** 에이전트 답 읽기: 서버 음성이 있으면 재생, 없으면 브라우저 음성으로. 정상 완료 여부를 반환한다. */
+function speakReply(r: Pick<VoiceReply, 'audio_b64' | 'reply_text'>): Promise<boolean> {
   if (r.audio_b64) return playAudio(r.audio_b64);
-  return r.reply_text ? speakWithBrowser(r.reply_text) : Promise.resolve();
+  return r.reply_text ? speakWithBrowser(r.reply_text) : Promise.resolve(false);
 }
 
 /** 차량별 AI 대화를 이미 시작했는지 (첫 안내를 다시 하지 않게) */
@@ -314,7 +314,15 @@ export const useOrderStore = create<OrderState>((set, get) => ({
           const order = { fuelType: r.fuel_type, amount: r.amount };
           agentStartedFor = null;
           showQr(carNum, order, true);
-          await speakReply(r);
+          const spoke = await speakReply(r);
+          if (!spoke) {
+            const cur = get();
+            if (cur.phase === 'qr' && cur.carNum === carNum && cur.qrSpokenByAgent) {
+              set({ qrSpokenByAgent: false });
+              const stored = readStoredQr(carNum);
+              if (stored) writeStoredQr({ ...stored, qrSpokenByAgent: false });
+            }
+          }
           return 'qr';
         }
         await speakReply(r);
