@@ -248,14 +248,15 @@ it('speaks completion announcement without prior screen touch and registers kios
     </MemoryRouter>,
   );
   await tick();
-  expect(hasOpenKiosk()).toBe(true);
+  expect(hasOpenKiosk(1)).toBe(true);
+  expect(hasOpenKiosk(2)).toBe(false);
 
   cars = [car({ status: 'done', line_num: 1, status_updated_at: now() })];
   await tick();
   expect(speak).toHaveBeenCalledWith(DONE_MESSAGE);
 
   unmount();
-  expect(hasOpenKiosk()).toBe(false);
+  expect(hasOpenKiosk(1)).toBe(false);
 });
 
 it('skips duplicate PAYMENT_QR_MESSAGE when AI voice agent already spoke QR guidance', async () => {
@@ -283,6 +284,12 @@ it('skips duplicate PAYMENT_QR_MESSAGE when AI voice agent already spoke QR guid
   });
   expect(screen.getByTitle('결제 QR 코드')).toBeInTheDocument();
   expect(speak).not.toHaveBeenCalledWith(PAYMENT_QR_MESSAGE);
+
+  // 에이전트 음성 재생이 실패해 qrSpokenByAgent가 false로 복구되면 결제 안내를 다시 재생한다
+  await act(async () => {
+    useOrderStore.setState({ qrSpokenByAgent: false });
+  });
+  expect(speak).toHaveBeenCalledWith(PAYMENT_QR_MESSAGE);
 });
 
 it('repeats misaligned parking TTS at intervals until the car aligns or leaves', async () => {
@@ -301,6 +308,11 @@ it('repeats misaligned parking TTS at intervals until the car aligns or leaves',
   expect(speak).toHaveBeenCalledWith(MISALIGNED_MESSAGE);
   const countAfterFirst = vi.mocked(speak).mock.calls.filter(([m]) => m === MISALIGNED_MESSAGE).length;
   expect(countAfterFirst).toBe(1);
+
+  // 같은 미정렬 차량이 updated_at만 갱신되어 다시 감지돼도 즉시 중복 재생하지 않는다
+  cars = [car({ line_num: 1, status: null, is_line: false, status_updated_at: null, updated_at: new Date(Date.now() + 2000).toISOString() })];
+  await tick();
+  expect(vi.mocked(speak).mock.calls.filter(([m]) => m === MISALIGNED_MESSAGE).length).toBe(1);
 
   await act(async () => {
     await vi.advanceTimersByTimeAsync(10_000);

@@ -138,11 +138,11 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
     return subscribeAutoplayBlocked(setAutoplayBlocked);
   }, [embedded]);
 
-  // 실제 키오스크 창이 열려 있음을 대시보드 탭에 알려 중복 음성 재생을 막는다
+  // 실제 키오스크 창이 열려 있음을 대시보드 탭에 알려 해당 라인 중복 음성 재생을 막는다
   useEffect(() => {
     if (embedded) return;
-    return announceKioskOpen();
-  }, [embedded]);
+    return announceKioskOpen(lineNum);
+  }, [embedded, lineNum]);
 
   const now = lastFetchedAt?.getTime() ?? Date.now();
   const probe = computeStage({ line: lineNum, cars, action, qrShown: false, emergency, now });
@@ -252,12 +252,14 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
   }, [say]);
 
   const prevStage = useRef<KioskStage | null>(null);
+  const skippedQrAnnouncement = useRef(false);
   useEffect(() => {
     if (embedded) return; // 미리보기는 말하지 않는다
     if (!lastFetchedAt) return; // 첫 응답 전
     const prev = prevStage.current;
     prevStage.current = stage;
     if (prev === null || prev === stage) return; // 페이지를 연 순간의 상태는 안내하지 않는다
+    skippedQrAnnouncement.current = false;
     if (stage === 'order') {
       void (async () => {
         if (useOrderStore.getState().voiceMode === 'agent') {
@@ -270,13 +272,28 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
       return;
     }
     // AI 음성 주문으로 QR에 진입한 경우 에이전트가 이미 결제 안내를 말했으므로 중복 재생하지 않는다
-    if (stage === 'payment' && useOrderStore.getState().qrSpokenByAgent) return;
+    if (stage === 'payment' && useOrderStore.getState().qrSpokenByAgent) {
+      skippedQrAnnouncement.current = true;
+      return;
+    }
     // 3→4→5 단계 사이에는 다시 말하지 않는다
     if ((stage === 'fueling' || stage === 'disconnecting') && ['connecting', 'fueling'].includes(prev)) return;
     // 결제 직후 바로 fueling 단계로 들어온 경우에도 결제 완료 음성을 놓치지 않는다
     const text = stage === 'fueling' ? PAID_MESSAGE : ANNOUNCE[stage];
     if (text) void say(text);
   }, [stage, lastFetchedAt, say, takeOrder, embedded]);
+
+  // 에이전트 QR 음성 재생이 실패해 qrSpokenByAgent가 false로 복구되면 결제 안내를 다시 재생한다
+  useEffect(() => {
+    if (embedded || stage !== 'payment') {
+      skippedQrAnnouncement.current = false;
+      return;
+    }
+    if (!order.qrSpokenByAgent && skippedQrAnnouncement.current) {
+      skippedQrAnnouncement.current = false;
+      void say(PAYMENT_QR_MESSAGE);
+    }
+  }, [embedded, stage, order.qrSpokenByAgent, say]);
 
   const firstTouch = () => {
     if (embedded || (speechUnlocked.current && !autoplayBlocked)) return;
@@ -287,7 +304,7 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
   // 주차선 미정렬(is_line=false) 차량 감지 시 정지선에 맞출 때까지 일정 간격으로 안내
   const loaded = lastFetchedAt !== null;
   const misalignedCar = stage === 'idle' ? findMisalignedCar(cars, lineNum) : null;
-  const misalignedKey = misalignedCar ? `${misalignedCar.car_num}@${misalignedCar.updated_at}` : null;
+  const misalignedKey = misalignedCar ? misalignedCar.car_num : null;
   const initialMisalignedKey = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     if (embedded || !loaded) return;
@@ -295,7 +312,11 @@ export function KioskPage({ line: lineProp, embedded = false }: KioskPageProps =
       initialMisalignedKey.current = misalignedKey;
       return;
     }
-    if (!misalignedKey || misalignedKey === initialMisalignedKey.current) return;
+    if (!misalignedKey) {
+      initialMisalignedKey.current = null;
+      return;
+    }
+    if (misalignedKey === initialMisalignedKey.current) return;
     initialMisalignedKey.current = null;
     void say(MISALIGNED_MESSAGE);
     const timer = window.setInterval(() => {

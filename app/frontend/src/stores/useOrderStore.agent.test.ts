@@ -12,7 +12,7 @@ const voice = vi.hoisted(() => ({
   startVoiceSession: vi.fn(),
   sendVoiceTurn: vi.fn(),
   resetVoiceSession: vi.fn(async () => ({})),
-  playAudio: vi.fn(async () => undefined),
+  playAudio: vi.fn(async () => true),
   stopAudio: vi.fn(),
   ttsAudio: vi.fn(),
 }));
@@ -23,7 +23,7 @@ vi.mock('@/services/recorder', () => ({
   NoSpeechError: class extends Error {},
 }));
 vi.mock('@/services/carService', () => ({ orderFuelType: vi.fn() }));
-const browser = vi.hoisted(() => ({ listenOnce: vi.fn(), speakWithBrowser: vi.fn(async () => undefined) }));
+const browser = vi.hoisted(() => ({ listenOnce: vi.fn(), speakWithBrowser: vi.fn(async () => true) }));
 vi.mock('@/services/speechRecognition', () => ({
   listenOnce: browser.listenOnce,
   stopListening: vi.fn(),
@@ -33,6 +33,7 @@ vi.mock('@/services/speech', () => ({ setServerVoice: vi.fn(), speakWithBrowser:
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  localStorage.clear();
   turns.length = 0;
   voice.startVoiceSession.mockResolvedValue(reply({ reply_text: '유종과 금액을 말씀해주세요.', audio_b64: 'AAA' }));
   voice.sendVoiceTurn.mockImplementation(async () => turns.shift());
@@ -55,6 +56,20 @@ it('uses the server agent when available and reaches QR after the customer says 
   expect(voice.startVoiceSession).toHaveBeenCalledTimes(1); // 첫 안내는 한 번
   expect(voice.sendVoiceTurn).toHaveBeenCalledTimes(2);
   expect(voice.playAudio).toHaveBeenCalledTimes(3); // 서버 음성(tts=openai): 안내 + 복창 + 결제 안내
+  expect(s.qrSpokenByAgent).toBe(true);
+});
+
+it('resets qrSpokenByAgent to false when QR voice playback fails', async () => {
+  voice.playAudio
+    .mockResolvedValueOnce(true)
+    .mockResolvedValueOnce(true)
+    .mockResolvedValueOnce(false);
+  turns.push(
+    reply({ transcript: '휘발유 오만원', reply_text: '휘발유 50,000원 맞으신가요?', phase: 'confirming', audio_b64: 'AAA' }),
+    reply({ transcript: '네', reply_text: '결제해 주세요.', phase: 'confirmed', should_show_qr: true, fuel_type: '휘발유', amount: 50000, audio_b64: 'AAA' }),
+  );
+  expect(await useOrderStore.getState().converse()).toBe('qr');
+  expect(useOrderStore.getState().qrSpokenByAgent).toBe(false);
 });
 
 it('cancel ends the conversation without QR', async () => {
