@@ -118,6 +118,23 @@ def test_cap_pick_does_not_close_when_the_cover_is_not_touched(monkeypatch, tmp_
     robot, log = pick_robot(monkeypatch, tmp_path)
     robot.touches = False
     robot.cap_pick_approach()
-    with pytest.raises(RuntimeError, match="Did not touch the cover"):
+    with pytest.raises(RuntimeError, match="Did not touch the cover.*5 attempts"):
         robot.cap_pick_grip()
-    assert robot.rg2.commands == [rm.CAP_PICK_OPEN_WIDTH_MM]  # 닫지 않았다
+    attempts = rm.CAP_PICK_TOUCH_RETRIES + 1
+    assert robot.rg2.commands == [rm.CAP_PICK_OPEN_WIDTH_MM] * attempts  # 한 번도 닫지 않았다
+    names = [e if isinstance(e, str) else e[0] for e in log]
+    assert names.count("push") == attempts and "cap_tcp" not in names
+
+
+def test_cap_pick_backs_out_measures_again_and_succeeds_on_a_retry(monkeypatch, tmp_path):
+    robot, log = pick_robot(monkeypatch, tmp_path)
+    results = iter([False, True])
+    robot.push_until_opposing_force = lambda d, v, a, f: log.append(("push", d, f)) or next(results)
+    robot.cap_pick_approach()
+    log.clear()
+    robot.cap_pick_grip()
+    assert [e if isinstance(e, str) else e[0] for e in log] == [
+        "grip", "compliance_on", "push", "compliance_off",
+        "pre", "view", "pre",  # 왔던 길로 물러나 다시 재고 접근
+        "grip", "compliance_on", "push", "compliance_off", "cap_tcp"]
+    assert robot.rg2.commands[-1] == 0.0

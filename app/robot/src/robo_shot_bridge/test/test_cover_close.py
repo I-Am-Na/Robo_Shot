@@ -147,10 +147,10 @@ def test_cover_close_push_moves_at_a_right_angle_presses_then_backs_off():
                    ("tool", [rm.COVER_CLOSE_SIDE_MM, 0.0, 0.0]), ("tool", [0.0, 0.0, rm.COVER_CLOSE_FORWARD_MM]),
                    "press", ("tool", [0.0, 0.0, -rm.COVER_CLOSE_RETRACT_MM]),
                    ("movej", list(rm.poses.HOME))]  # 마지막에 home
-    assert rm.COVER_CLOSE_PUSH_FORCE_N == 5.0 and rm.COVER_CLOSE_FORWARD_MM == 70.0
+    assert rm.COVER_CLOSE_PUSH_FORCE_N == 8.0 and rm.COVER_CLOSE_FORWARD_MM == 70.0
 
 
-@pytest.mark.parametrize("result, message", [("limit", "No 5 N"), ("overforce", "too high"),
+@pytest.mark.parametrize("result, message", [("limit", "No 8 N"), ("overforce", "too high"),
                                              ("raise", "force read failed")])
 def test_cover_close_push_always_backs_off(result, message):
     robot, log = push_robot(result)
@@ -175,11 +175,11 @@ def test_press_cover_close_stops_at_the_force_in_1mm_steps(monkeypatch):
     robot._wait = lambda t: None
     robot._base_reference = "base"
     robot.tool_z_axis = lambda pose: np.array([1.0, 0.0, 0.0])
-    moves, forces = [], iter([[0.0, 0.0, 0.0], [0.5, 0.0, 0.0], [2.0, 0.0, 0.0], [5.5, 0.0, 0.0]])
+    moves, forces = [], iter([[0.0, 0.0, 0.0], [0.5, 0.0, 0.0], [2.0, 0.0, 0.0], [8.5, 0.0, 0.0]])
     robot.get_tool_force = lambda ref: next(forces) + [0.0, 0.0, 0.0]
     robot.move_task_position = lambda p, v, a: moves.append(round(p[0], 1))
     result, force, pushed = robot.press_cover_close([100.0, 0.0, 200.0, 0.0, 90.0, 0.0])
-    assert (result, pushed) == ("pressed", 3.0) and force == pytest.approx(5.5)
+    assert (result, pushed) == ("pressed", 3.0) and force == pytest.approx(8.5)
     assert moves == [101.0, 102.0, 103.0]
 
 
