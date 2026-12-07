@@ -128,7 +128,7 @@ CAP_OPEN_ROTATE_TCP_VELOCITY = 20.0  # 2단계를 나눠 갈 때 TCP 점 중심 
 CAP_OPEN_FINGER_AXIS_DEG = 0.0  # TCP XY 평면에서 손가락이 닫히는 방향 (도, TCP +X 기준)
 CAP_OPEN_RZ_MIN_DEG = 1.0  # 3단계: 이보다 작은 각도는 돌리지 않는다
 CAP_OPEN_DETECT_CONF = 0.4  # 캡 박스(fuel_cap_attached) 신뢰도
-CAP_OPEN_OBB_CONF = 0.4  # 손잡이 OBB 신뢰도
+CAP_OPEN_OBB_CONF = 0.25  # 손잡이 OBB 신뢰도 (2026-12-04 사용자 요청, 0.4 → 0.25)
 CAP_OPEN_MEASURE_FRAMES = 7  # 여러 장 중앙값 (한 장이라도 보이면 진행)
 CAP_OPEN_SETTLE_TIME = 0.5  # 멈춘 뒤 흔들림 가라앉을 때까지 (s)
 CAP_OPEN_DEPTH_PATCH = 2  # depth: 점 주변 (2*2+1)^2 의 0 아닌 값 중앙값
@@ -168,7 +168,7 @@ COVER_CLOSE_BACKOFF_MM = 100.0
 COVER_CLOSE_IN_MM = 40.0  # 툴 x 로 옮기기 전에 툴 +z 로 더 들어가는 거리 (사용자 지정). 누르는 곳에 닿은 채라 순응 제어로 간다. 0 이면 건너뜀
 COVER_CLOSE_SIDE_MM = -60.0  # 툴 x (부호는 2026-12-03 t 로 맞춘 방향 그대로)
 COVER_CLOSE_FORWARD_MM = 70.0  # 툴 z, 순응 제어 없이 가는 거리 (10 → 70, 사용자 지정)
-COVER_CLOSE_PUSH_FORCE_N = 5.0  # 시작 전 대비 베이스 기준 힘 변화 크기가 이 이상이면 멈춘다 (6 → 5, 사용자 지정)
+COVER_CLOSE_PUSH_FORCE_N = 8.0  # 시작 전 대비 베이스 기준 힘 변화 크기가 이 이상이면 멈춘다 (6 → 5, 사용자 지정). 5 → 8 (2026-12-04 사용자 요청: 커버가 안 걸리고 다시 열림)
 COVER_CLOSE_PUSH_MAX_MM = 40.0  # TODO: 확정 필요. 1mm 씩 힘을 보며 미는 최대 거리 (cover_open 방식)
 COVER_CLOSE_RETRACT_MM = 50.0  # TODO: 확정 필요. 멈춘 뒤 툴 -z 로 빼는 거리
 COVER_CLOSE_TOUCH_FORCE_N = 3.0  # TODO: 확정 필요. 손끝이 누르는 곳에 닿았다고 볼 미는 반대쪽 힘 (커버는 힌지 스프링만 버틴다)
@@ -304,6 +304,7 @@ CAP_PICK_OPEN_WIDTH_MM = 20.0  # 접근할 때 그리퍼 폭 (사용자 지정 1
 CAP_PICK_PUSH_FORCE_N = 0.4  # 잡기 전에 커버까지 밀 때 반대쪽 힘 (cap_store 는 CAP_STORE_PUSH_FORCE_N, 사용자 요청 0.35 → 0.4)
 CAP_PICK_GRIP_FORCE_N = 20.0  # TODO: 확정 필요. 통신 명령으로 잡는 힘 (놓을 때와 같은 값을 임시로 씀)
 CAP_PICK_GRIP_DRIFT_MM = 10.0  # TODO: 확정 필요. 순응 제어로 잡은 뒤 티칭 자세에서 벗어나도 되는 거리
+CAP_PICK_TOUCH_RETRIES = 4  # 커버에 안 닿았을 때 다시 재고 접근하는 횟수 (처음 1회 + 재시도 4회)
 # cap_close (쥔 캡을 열린 주유구 fuel_inlet 에 대고 돌려 잠그기). 로봇에서 안 돌려 봄
 CAP_CLOSE_MID_MM = 70.0  # TODO: 확정 필요. 입구 앞 이 거리(캡 끝 기준)에서 기울기를 맞추고 다시 본다
 CAP_CLOSE_APPROACH_MM = 20.0  # TODO: 확정 필요. 입구 앞 이 거리까지 직선으로 다가간다
@@ -354,6 +355,7 @@ NOZZLE_GRASP_POSE_FILE = NOZZLE_POSE_DIR / 'grasp_pose.json'  # 잡은 순간(gr
 NOZZLE_GRASP_END_FILE = NOZZLE_POSE_DIR / 'grasp_end_pose.json'  # 들어 올린 자세 관절만 (넣기 0단계가 읽는다)
 NOZZLE_SAM_FILE = 'sam2.1_t.pt'  # app/wrist/models 에 있으면 쓴다 (원본 ~/FUEL_ON_dataset/sam2.1_t.pt). 없으면 원본처럼 YOLO 박스 기준
 NOZZLE_CONF, NOZZLE_FRAMES = 0.4, 5
+NOZZLE_PICK_GRIP_CONF = 0.25  # 잡기의 손잡이(nozzle_grip) 전용 신뢰도 (2026-12-04 사용자 요청, 0.4 → 0.2 → 0.25). 낮을수록 잘 잡히지만 오검출이 늘 수 있다
 NOZZLE_GRIPPER_FORCE_N = 40.0  # 원본 RG.move_gripper / close_gripper 기본 힘 400 (0.1N 단위)
 NOZZLE_HOME_J = [0, 0, 90, 0, 90, 0]  # 원본 JREADY / HOME_J
 NOZZLE_TOOL_NAME = 'Pump_weight'  # 펜던트에 등록된 주유건 무게 (1.45kg)
@@ -3364,13 +3366,14 @@ class DoosanMotion:
         pairs = self.cap_vision._fresh_frames_with_depth(NOZZLE_FRAMES)
         centers, last_box = [], None
         for frame, _ in pairs:
-            grips = [b for b in self._nozzle_boxes(frame) if b[4] == 'nozzle_grip']
+            grips = [b for b in self.cap_vision.analyze(frame, detect_conf=NOZZLE_PICK_GRIP_CONF).boxes
+                     if b[4] == 'nozzle_grip' and b[5] >= NOZZLE_PICK_GRIP_CONF]
             if grips:
                 box = max(grips, key=lambda b: b[5])[:4]
                 centers.append(((box[0] + box[2]) / 2, (box[1] + box[3]) / 2))
                 last_box = box
-        if len(centers) < (NOZZLE_FRAMES + 1) // 2:
-            return None, f'Nozzle handle (nozzle_grip) not found ({len(centers)}/{NOZZLE_FRAMES})'
+        if not centers:  # 5프레임 중 1번만 잡혀도 진행 (2026-12-04 사용자 요청, 이전: 3번 이상)
+            return None, f'Nozzle handle (nozzle_grip) not found (0/{NOZZLE_FRAMES})'
         u, v = np.median(np.array(centers), axis=0)
         depth = self._box_top_depth(pairs[-1][1], last_box)
         if depth is None:
@@ -4238,6 +4241,16 @@ class DoosanMotion:
         view = self.pose_for_flange(taught['view'], GRIPPER_TCP_Z_MM)
         print(f'Moving to the taught view pose: {format_pose(view)}', flush=True)
         self.move_to_pose_by_joints(view, self.get_current_joint_positions(), CAP_PICK_SPEED_SCALE)
+        self.cap_pick_teach = (taught, taught_holder)
+        self._cap_pick_measure_and_go_pre()
+
+    def _cap_pick_measure_and_go_pre(self) -> None:
+        """From the taught view pose: measure the holder and move to the shifted 'pre' pose."""
+        from robo_shot_bridge import dot_vision as dv
+
+        taught, taught_holder = self.cap_pick_teach
+        keys = [key for key, _ in dv.TEACH_PICK_POSES]
+        self.cap_pick_poses = None
         self._wait(CAP_SERVO_SETTLE_TIME)
         self.require_flange_at(taught['view'], 'the taught view pose')
         self.require_tf_matches_controller()
@@ -4278,9 +4291,31 @@ class DoosanMotion:
         return stored
 
     def cap_pick_grip(self) -> None:
-        """cap_pick part 2: move to the grip pose, push in to the cover under compliance, close, verify the grip."""
+        """cap_pick part 2: move to the grip pose, push in to the cover under compliance, close, verify the grip.
+
+        Without contact the robot backs out, measures the holder again and retries (CAP_PICK_TOUCH_RETRIES times).
+        """
         # 손끝으로만 잡으면 캡이 손가락 안에서 젖혀진다 (2026-12-03 cap_close). cap_store_insert 처럼 커버에
         # 가볍게 닿을 때까지 밀어 손가락을 손잡이 깊이 넣은 뒤 닫는다. 힘 감지는 같은 방식, 값은 CAP_PICK_PUSH_FORCE_N.
+        # 접촉이 없을 때만 재시도한다. 충돌·정지·잡기 실패는 그대로 멈춘다.
+        for retry in range(CAP_PICK_TOUCH_RETRIES + 1):
+            if retry:
+                print(f'Did not touch the cover; retry {retry}/{CAP_PICK_TOUCH_RETRIES}.', flush=True)
+                self._cap_pick_back_out()
+                self._cap_pick_measure_and_go_pre()
+            if self._cap_pick_push_and_grip():
+                return
+        raise RuntimeError(f'Did not touch the cover within {DOT_STORE_SEAT_MAX_MM:g} mm past the grip pose '
+                           f'({CAP_PICK_TOUCH_RETRIES + 1} attempts); gripper still open. Check it by eye.')
+
+    def _cap_pick_back_out(self) -> None:
+        """Open gripper still around the handle: go back the way in, grip -> 'pre' -> taught view."""
+        stored = self.cap_pick_poses
+        for key, velocity in (('pre', DOT_STORE_INSERT_VELOCITY), ('view', DOT_STORE_APPROACH_VELOCITY)):
+            self.move_flange_watching_force(stored[key], GRIPPER_TCP_Z_MM, velocity * CAP_PICK_SPEED_SCALE, key)
+
+    def _cap_pick_push_and_grip(self) -> bool:
+        """One try from 'pre'. False if the cover was not touched; raises if the grip failed."""
         from robo_shot_bridge import cap_vision as cv
 
         stored = self.require_cap_pick_at('pre')
@@ -4311,12 +4346,12 @@ class DoosanMotion:
         stored['lift'][:3, 3] += extra
         stored['grip'] = seated
         if not contacted:
-            raise RuntimeError(f'Did not touch the cover within {DOT_STORE_SEAT_MAX_MM:g} mm past the grip pose; '
-                               'gripper still open. Check it by eye.')
+            return False
         if not gripped:
             self.set_partial_opening()
             raise RuntimeError(f'Cap handle not gripped ({state.describe()}); opened again, not lifting.')
         self.select_cap_tcp()
+        return True
 
     def cap_pick_carry(self) -> None:
         """cap_pick part 3: lift off the holder, back to the taught view pose, then COVER_START (cap gripped)."""

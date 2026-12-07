@@ -41,8 +41,8 @@ def test_recorder_writes_video_frames_events_and_depth(tmp_path):
     rows = vr.load_frames(tmp_path / "rec")
     assert len(rows) >= 5
     assert rows[0]["event"] == "start cap_close_approach" and rows[0]["has_depth"] == "1"
-    assert (tmp_path / "rec" / "raw.mp4").stat().st_size > 0
-    assert (tmp_path / "rec" / "preview.mp4").exists()
+    assert (tmp_path / "rec" / "raw.webm").stat().st_size > 0
+    assert (tmp_path / "rec" / "preview.webm").exists()
     assert list((tmp_path / "rec" / "depth").glob("*.npz"))
     assert (tmp_path / "rec" / "camera.json").exists()
 

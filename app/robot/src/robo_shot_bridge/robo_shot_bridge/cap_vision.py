@@ -347,14 +347,23 @@ def project_point(point_base, base_to_camera: np.ndarray, intrinsics):
     return float(fx * p[0] / p[2] + cx), float(fy * p[1] / p[2] + cy)
 
 
+BOX_COLORS = {  # BGR. 캡 박스는 초록 (0, 200, 0), 목록에 없는 이름은 회색
+    "fuel_door_closed": (255, 140, 0), "fuel_door_open": (255, 220, 80), "fuel_cap_attached": (0, 200, 0),
+    "fuel_cap_detached": (0, 200, 140), "cap_holder": (180, 105, 255), "fuel_cap_on_holder": (140, 200, 0),
+    "fuel_inlet": (0, 140, 255), "fuel_nozzle": (255, 0, 160), "nozzle_spout": (80, 80, 255),
+    "nozzle_holder": (220, 60, 160), "door_push_point": (0, 255, 255), "holder_slot": (200, 160, 120),
+    "nozzle_grip": (255, 255, 0),
+}
+
+
 def draw_analysis(frame, analysis: Analysis, lines=(), markers=()) -> np.ndarray:
-    """검출 결과를 그린 새 이미지. 초록=캡, 회색=다른 부품, 노랑=손잡이 후보, 빨강=선택된 손잡이와 방향."""
+    """검출 결과를 그린 새 이미지. 박스 테두리는 클래스별 색(캡=초록), 안쪽은 비워 둔다. 노랑=손잡이 후보, 빨강=선택된 손잡이와 방향."""
     import cv2
 
     img = frame.copy()
-    for x1, y1, x2, y2, name, conf in analysis.boxes:
-        is_cap = (x1, y1, x2, y2) in analysis.caps
-        color = (0, 200, 0) if is_cap else (160, 160, 160)
+    colors = [(0, 200, 0) if (x1, y1, x2, y2) in analysis.caps else BOX_COLORS.get(name, (160, 160, 160))
+              for x1, y1, x2, y2, name, _ in analysis.boxes]
+    for (x1, y1, x2, y2, name, conf), color in zip(analysis.boxes, colors):
         cv2.rectangle(img, (int(x1), int(y1)), (int(x2), int(y2)), color, 2)
         cv2.putText(img, f"{name} {conf:.2f}", (int(x1), max(int(y1) - 6, 12)),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1, cv2.LINE_AA)
@@ -588,11 +597,11 @@ class CapHandleVision:
                 time.sleep(0.01)
         return pairs
 
-    def analyze(self, frame) -> Analysis:
+    def analyze(self, frame, detect_conf: float = DETECT_CONF) -> Analysis:
         """프레임 1장에서 부품 박스·손잡이를 모두 찾고, 캡 박스 안의 손잡이를 고른다."""
         detector, handle = self._load_models()
         with self._model_lock:
-            rd = detector.predict(frame, imgsz=IMGSZ, conf=DETECT_CONF, verbose=False)[0]
+            rd = detector.predict(frame, imgsz=IMGSZ, conf=detect_conf, verbose=False)[0]
             rh = handle.predict(frame, imgsz=IMGSZ, conf=HANDLE_CONF, verbose=False)[0]
         result = Analysis()
         for (x1, y1, x2, y2), c, conf in zip(rd.boxes.xyxy.tolist(), rd.boxes.cls.int().tolist(),

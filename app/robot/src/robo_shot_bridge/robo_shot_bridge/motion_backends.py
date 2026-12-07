@@ -92,7 +92,7 @@ class CommandGate:
 class DoosanBackend:
     """DoosanMotion 메서드 이름 = 단계 key (cover_open, cap_open, ...). go_home 은 home_joints 로 이동.
 
-    두산 API 호출은 동작이 끝날 때까지 돌아오지 않으므로(movej/movel + mwait) 동작 도중 취소는
+    동작 메서드는 이동이 끝날 때까지 돌아오지 않으므로(amovej/amovel + wait_for_motion) 동작 도중 취소는
     stop()(move_stop)으로만 멈출 수 있다. motion 의 이동 함수는 gate 를 거쳐 발행된다 (CommandGate).
     """
 
@@ -154,7 +154,7 @@ def make_doosan_backend(node, home_joints: list[float], robot_id: str = "dsr01",
 
     - DSR_ROBOT2 함수는 DR_init.__dsr__node 를 직접 spin 하므로, fuel_motion_server 의 executor 에
       넣지 않는 별도 노드(dsr_node)를 쓴다.
-    - stop_motion()은 DoosanMotion.node 를 spin 한다. 동작(movel+mwait)이 dsr_node 를 spin 하는 중에도
+    - stop_motion()은 DoosanMotion.node 를 spin 한다. 동작(amovel+wait_for_motion)이 dsr_node 를 spin 하는 중에도
       정지할 수 있도록 정지 전용 노드(stop_node)를 따로 넘긴다. (DoosanMotion.node 는 stop_motion 에서만 쓰인다)
     """
     import rclpy
@@ -189,8 +189,8 @@ def make_doosan_backend(node, home_joints: list[float], robot_id: str = "dsr01",
 
     from robo_shot_bridge.robot_motion import DoosanMotion
 
-    # 이동 명령은 모두 gate 를 거쳐 비동기로 발행한다. robot_motion 은 movej/movel/movec 뒤에 항상
-    # mwait() 를 부르므로, 동기 함수 자리에 amove* 를 넣어도 '끝날 때까지 기다림'은 그대로다.
+    # 이동 명령은 모두 gate 를 거쳐 비동기로 발행한다. 비동기 발행 직후의 mwait() 는 이동이 시작되기 전이라
+    # 바로 돌아오므로, 아래에서 mwait 자리를 wait_for_motion(시작 확인 → 정지까지 대기)으로 바꾼다.
     gate = CommandGate()
     motion = DoosanMotion(
         get_current_posj, get_current_posx,
@@ -200,6 +200,8 @@ def make_doosan_backend(node, home_joints: list[float], robot_id: str = "dsr01",
         set_digital_output, wait, ON, OFF, DR_BASE, DR_TOOL, set_robot_mode, ROBOT_MODE_MANUAL,
         ROBOT_MODE_AUTONOMOUS, DR_MV_MOD_REL, get_robot_mode, stop_node,
     )
+    # mwait 만 쓰면 도착 전에 카메라 판정을 한다 (2026-12-04 커버 열기 'Closed cover not visible')
+    motion._mwait = motion.wait_for_motion
     node.get_logger().info(f"두산 로봇 연결: {robot_id}/{robot_model}")
 
     # 캡 손잡이 비전 (cap_open). 모델은 첫 사용 때 불러온다. 만들지 못해도 다른 단계는 쓸 수 있다.

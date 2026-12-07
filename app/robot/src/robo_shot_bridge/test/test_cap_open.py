@@ -87,6 +87,7 @@ def fake_dsr(monkeypatch):
     # 출발 구간(판정 제외)은 따로 시험. 여기서는 첫 읽기를 바로 기준으로 삼는다 (예전 동작)
     monkeypatch.setattr(rm, "WATCH_SETTLE_MM", 0.0)
     monkeypatch.setattr(rm, "WATCH_TARE_S", 0.0)
+    monkeypatch.setattr(rm, "CAP_OPEN_USE_FORCE", True)  # 시험은 힘 감지 경로 기준. 꺼져 있으면 가짜 이동이 안 끝나 멈춘다
     monkeypatch.setattr(rm, "CAP_VIEW_BOTH_SIDES", False)  # 양쪽 보기는 따로 시험
     monkeypatch.setattr(rm, "CAP_ALIGN_FROM_FLIPPED_SIDE", False)  # B쪽으로 돌기도 따로 시험
     monkeypatch.setattr(rm, "CAP_GRIP_CHECK_ENABLED", False)  # 실제 RG2 에 접속하지 않게. 잡기 확인은 따로 시험

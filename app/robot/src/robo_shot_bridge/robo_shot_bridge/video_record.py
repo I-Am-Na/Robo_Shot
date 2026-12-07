@@ -2,8 +2,8 @@
 
 녹화 (robot_control --record, 또는 CapHandleVision.start_recording)
   ~/.ros/robo_shot_video/<시각>/
-    raw.mp4        카메라 원본 (RECORD_FPS)
-    preview.mp4    미리보기 화면 (검출 박스·십자선·상태 글자, 미리보기를 켰을 때만)
+    raw.webm       카메라 원본 (RECORD_FPS, VP8. 우분투 기본 재생기에서 바로 열린다)
+    preview.webm   미리보기 화면 (검출 박스·십자선·상태 글자, 미리보기를 켰을 때만)
     frames.csv     프레임마다 시각, 로봇 플랜지 자세(TF), 상태 글자, 사건(동작 시작·끝)
     depth/NNNNNN.npz   DEPTH_EVERY_S 마다 컬러에 정렬된 깊이 (mm)
     camera.json    카메라 내부 값, 플랜지→카메라 변환
@@ -18,6 +18,7 @@
 import argparse
 import csv
 import json
+import subprocess
 import threading
 import time
 from datetime import datetime
@@ -30,6 +31,29 @@ RECORD_FPS = 10.0
 DEPTH_EVERY_S = 1.0
 FRAME_FIELDS = ("frame", "wall_time", "elapsed_s", "has_depth", "x", "y", "z", "qx", "qy", "qz", "qw",
                 "status", "event")
+
+
+class WebmWriter:
+    """BGR 프레임을 ffmpeg 로 WebM(VP8) 에 쓴다. OpenCV 의 VP8 은 한 장에 0.1초 넘게 걸려 녹화를 못 따라간다."""
+
+    def __init__(self, path: Path, width: int, height: int):
+        command = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24",
+                   "-s", f"{width}x{height}", "-r", str(RECORD_FPS), "-i", "-",
+                   "-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8", "-threads", "4",
+                   "-b:v", "6M", "-crf", "10", "-pix_fmt", "yuv420p", str(path)]
+        # 새 세션: 터미널의 Ctrl+C 가 ffmpeg 에 먼저 가서 뒤 프레임이 빠지지 않게
+        self._process = subprocess.Popen(command, stdin=subprocess.PIPE, start_new_session=True)
+
+    def write(self, frame) -> None:
+        self._process.stdin.write(np.ascontiguousarray(frame).tobytes())
+
+    def release(self) -> None:
+        try:
+            self._process.stdin.close()
+            self._process.wait(timeout=10.0)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            self._process.kill()
+            print(f"Recording could not be finalized: {error}", flush=True)
 
 
 class Recorder:
@@ -75,8 +99,6 @@ class Recorder:
         (self.directory / "camera.json").write_text(json.dumps(info, indent=1))
 
     def _loop(self) -> None:
-        import cv2
-
         started, index, last_seq, last_depth = time.monotonic(), 0, 0, -DEPTH_EVERY_S
         info_written = False
         while not self._stop.is_set():
@@ -89,14 +111,12 @@ class Recorder:
                 try:
                     if self._raw is None:
                         h, w = frame.shape[:2]
-                        self._raw = cv2.VideoWriter(str(self.directory / "raw.mp4"),
-                                                    cv2.VideoWriter_fourcc(*"mp4v"), RECORD_FPS, (w, h))
+                        self._raw = WebmWriter(self.directory / "raw.webm", w, h)
                     self._raw.write(frame)
                     if preview is not None:
                         if self._preview is None:
                             ph, pw = preview.shape[:2]
-                            self._preview = cv2.VideoWriter(str(self.directory / "preview.mp4"),
-                                                            cv2.VideoWriter_fourcc(*"mp4v"), RECORD_FPS, (pw, ph))
+                            self._preview = WebmWriter(self.directory / "preview.webm", pw, ph)
                         self._preview.write(preview)
                     elapsed = tick - started
                     has_depth = depth is not None and elapsed - last_depth >= DEPTH_EVERY_S
@@ -192,7 +212,8 @@ def analyze(directory: Path, every: float = 1.0, at=(), events: bool = False) ->
     model = YOLO(str(find_model_dir() / DETECT_MODEL))
     out = directory / "analysis"
     out.mkdir(exist_ok=True)
-    capture = cv2.VideoCapture(str(directory / "raw.mp4"))
+    old = directory / "raw.mp4"  # 2026-12-04 이전 녹화. 원본이 있으면 변환본보다 먼저 쓴다
+    capture = cv2.VideoCapture(str(old if old.exists() else directory / "raw.webm"))
     summary = [("frame", "elapsed_s", "event", "class", "conf", "u", "v", "depth_mm", "base_x", "base_y", "base_z")]
     for index in pick_frames(rows, every, at, events):
         capture.set(cv2.CAP_PROP_POS_FRAMES, index)
